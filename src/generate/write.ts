@@ -20,30 +20,41 @@ export function saveManifest(root: string, manifest: Manifest): void {
   writeFileSync(manifestPath(root), JSON.stringify(manifest, null, 2) + "\n");
 }
 
+// What writeSafely would do, without doing it
+export function previewWrite(root: string, path: string, text: string): Result {
+  const file = join(root, path);
+  if (!existsSync(file)) return "created";
+  const current = readFileSync(file, "utf8");
+  if (current === text) return "unchanged";
+  const entry = loadManifest(root)[path];
+  // A file is theirs when it was here before, when they edited it, or when they confirmed it
+  const isTheirs = !entry || entry.hash !== hash(current) || entry.status === "confirmed";
+  return isTheirs ? "kept yours, see .new" : "updated";
+}
+
 // The one place that writes generated files. It never overwrites a person's work.
 export function writeSafely(root: string, path: string, text: string, status: Status, input?: string): Result {
   const manifest = loadManifest(root);
   const file = join(root, path);
   const entry = manifest[path];
-  const current = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  const result = previewWrite(root, path, text);
 
-  if (current === text) {
+  if (result === "unchanged") {
     // Refresh the entry: the person may have accepted our .new version, so the old hash is out of date
     manifest[path] = { hash: hash(text), status: entry?.status === "confirmed" ? "confirmed" : status, input };
     saveManifest(root, manifest);
-    return "unchanged";
+    return result;
   }
-  const isTheirs = current !== undefined && (!entry || entry.hash !== hash(current) || entry.status === "confirmed");
   mkdirSync(dirname(file), { recursive: true });
-  if (isTheirs) {
+  if (result === "kept yours, see .new") {
     writeFileSync(file + ".new", text);
     if (entry) { entry.input = input; saveManifest(root, manifest); }
-    return "kept yours, see .new";
+    return result;
   }
   writeFileSync(file, text);
   manifest[path] = { hash: hash(text), status, input };
   saveManifest(root, manifest);
-  return current === undefined ? "created" : "updated";
+  return result;
 }
 
 // Hides the factory from Git on this computer only. The project's own .gitignore is not touched.

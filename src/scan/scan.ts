@@ -19,16 +19,17 @@ function countOtherFiles(map: CodeMap): string {
   return [...counts].sort((a, b) => b[1] - a[1]).map(([language, n]) => `${n} ${language}`).join(", ");
 }
 
-// Reads the project, builds the map and saves everything in .software-factory/
-export async function scanProject(root: string): Promise<ScanResult> {
+// Reads the project and builds the map. Saves everything in .software-factory/, unless `save` is false.
+export async function scanProject(root: string, save = true): Promise<ScanResult> {
   const config = loadConfig(root);
   const files = listFiles(root, config.exclude);
   const stack = detectStack(root, files);
   const map = await buildMap(root, files);
-
-  saveConfig(root, config);
-  saveMap(root, map);
-  writeFileSync(join(root, DIR, "stack.json"), JSON.stringify(stack, null, 2) + "\n");
-  writeFileSync(join(root, DIR, "tech-stack.md"), stackAsMarkdown(stack));
+  if (save) {
+    saveConfig(root, config);
+    saveMap(root, map);
+    writeFileSync(join(root, DIR, "stack.json"), JSON.stringify(stack, null, 2) + "\n");
+    writeFileSync(join(root, DIR, "tech-stack.md"), stackAsMarkdown(stack));
+  }
   return { files, stack, map, otherFiles: countOtherFiles(map) };
 }

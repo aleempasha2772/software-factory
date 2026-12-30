@@ -3,13 +3,12 @@ import { Command } from "commander";
 import { DIR, loadConfig, saveConfig } from "./config/config.js";
 import { whoUses } from "./kg/query.js";
 import { loadMap } from "./kg/store.js";
-import { draftDocs, planParts } from "./knowledge/draft.js";
-import { DOCS } from "./knowledge/prompts.js";
-import { allowedModels, makeAsk, testModel, withCopilot } from "./runtime/copilot.js";
+import { confirmFile, drafts } from "./knowledge/confirm.js";
+import { allowedModels, testModel, withCopilot } from "./runtime/copilot.js";
 import { runDoctor } from "./runtime/doctor.js";
 import { projectRoot } from "./scan/files.js";
 import { scanProject } from "./scan/scan.js";
-import { stackAsMarkdown } from "./scan/stack.js";
+import { previewSetup, setupAll, setupFiles, setupKnowledge } from "./setup.js";
 import { pick, question } from "./terminal.js";
 
 const program = new Command("evsf").description("Sets up a software factory in this project");
@@ -34,7 +33,7 @@ program.command("model").description("Choose the Copilot model for the setup").a
     console.log(`Testing ${chosen.name}...`);
     await testModel(client, chosen.id);
     saveConfig(root, { ...loadConfig(root), model: chosen.id });
-    console.log(`Saved ${chosen.name}. Next: evsf scan`);
+    console.log(`Saved ${chosen.name}. Next: evsf setup`);
   });
 });
 
@@ -62,25 +61,30 @@ program.command("who-uses <name>").description("Show what uses a class or file")
   for (const l of links) console.log(`${l.from}  ${l.kind}  ${l.to}  [${l.status}]  ${l.path}:${l.line}`);
 });
 
-const setup = program.command("setup").description("Create the factory files for this project");
+const setup = program.command("setup").description("Create the documents, skills and agents for this project")
+  .option("--dry-run", "show what would happen, without writing or sending anything")
+  .action((options: { dryRun?: boolean }) =>
+    options.dryRun ? previewSetup(projectRoot(), console.log) : setupAll(projectRoot(), console.log));
 
-setup.command("knowledge").description("Let Copilot write the documents. Sends parts of your code to Copilot").action(async () => {
+setup.command("knowledge").description("Only the documents. Sends parts of your code to Copilot").action(async () => {
+  if (await setupKnowledge(projectRoot(), console.log)) console.log("Next: evsf confirm");
+});
+setup.command("skills").description("Only the skills. Uses no AI").action(() => setupFiles(projectRoot(), ["skills"], console.log));
+setup.command("agents").description("Only the agents. Uses no AI").action(() => setupFiles(projectRoot(), ["agents"], console.log));
+
+program.command("confirm").description("Check the drafts one by one and accept them").action(async () => {
   const root = projectRoot();
-  const { app, model } = loadConfig(root);
-  if (!model) throw new Error("Choose a model first: evsf model");
-  const { files, stack, map } = await scanProject(root);
-  const parts = planParts(root, map, files);
-  if (!parts.length) throw new Error("No code was found that the map can read.");
-
-  const changed = parts.filter((p) => !p.saved);
-  for (const p of changed.filter((x) => x.notShown)) console.log(`Does not fit, ${p.name}: ${p.notShown}`);
-  console.log(`Copilot will be called up to ${changed.length + DOCS.length} times with ${model}. Parts of your code are sent to it.`);
-  if ((await question("Continue? (y/n) ")).toLowerCase() !== "y") return console.log("Stopped. Nothing was sent.");
-
-  const results = await withCopilot((client) =>
-    draftDocs(root, app, files, stackAsMarkdown(stack), map, makeAsk(client, model), console.log));
-  for (const [path, result] of Object.entries(results)) console.log(`${result.padEnd(22)} ${path}`);
-  console.log("Next: read the drafts and correct them.");
+  const waiting = drafts(root);
+  if (!waiting.length) return console.log("Nothing to confirm.");
+  console.log(`${waiting.length} document(s) to check. A source shows where a statement comes from, not that it is true.`);
+  for (const path of waiting) {
+    console.log(`\nOpen ${path} in your editor. Read it, fix it, and save it.`);
+    const answer = await question("Is it correct now? (y = confirm, n = later) ");
+    if (answer.toLowerCase() !== "y") { console.log("Left as a draft."); continue; }
+    console.log(confirmFile(root, path) ?? "Confirmed.");
+  }
+  const left = drafts(root).length;
+  console.log(left ? `\n${left} still to check. Run evsf confirm again.` : "\nAll documents are confirmed.");
 });
 
 program.parseAsync().catch((error) => {
