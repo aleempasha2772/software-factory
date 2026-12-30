@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DIR, loadConfig, saveConfig } from "../config/config.js";
 import { buildMap } from "../kg/build.js";
@@ -26,8 +26,6 @@ export async function scanProject(root: string): Promise<ScanResult> {
   const stack = detectStack(root, files);
   const map = await buildMap(root, files);
 
-  mkdirSync(join(root, DIR), { recursive: true });
-  writeFileSync(join(root, DIR, ".gitignore"), "*\n"); // hides this folder from Git, itself included
   saveConfig(root, config);
   saveMap(root, map);
   writeFileSync(join(root, DIR, "stack.json"), JSON.stringify(stack, null, 2) + "\n");

@@ -33,10 +33,19 @@ export function listFiles(root: string, exclude: string[] = []): string[] {
 
 export const read = (root: string, path: string) => readFileSync(join(root, path), "utf8");
 
-// Runs on every piece of code before it goes into a prompt.
-export function hideSecrets(code: string): string {
-  return code.replace(
-    /((?:password|passwd|secret|token|api[_-]?key)\w*\s*[=:]\s*)(["'])(?:(?!\2).)+\2/gi,
-    "$1$2[removed]$2",
-  );
+const SECRET = "(?:password|passwd|secret|token|api[_-]?key)";
+const HIDE: [RegExp, string][] = [
+  [new RegExp(`(${SECRET}\\w*["']?\\s*[=:]\\s*)(["'])(?:(?!\\2).)+\\2`, "gi"), "$1$2[removed]$2"], // password = "x"
+  [/\b([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY)[A-Z0-9_]*=)[^\s"',;$()]+/g, "$1[removed]"], // DB_PASSWORD=x
+  [/(IDENTIFIED\s+BY\s+)(["'])(?:(?!\2).)+\2/gi, "$1$2[removed]$2"],
+  [/(:\/\/[^\s:/@"']+:)[^\s@/"']+@/g, "$1[removed]@"], // https://user:x@host
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[removed]"],
+];
+export const hideSecrets = (code: string): string =>
+  HIDE.reduce((text, [find, replace]) => text.replace(find, replace), code);
+
+// Use this for everything that goes into a prompt. SQL files also lose their data rows, because those can be real records.
+export function readSafe(root: string, path: string): string {
+  const code = hideSecrets(read(root, path));
+  return /\.sql$/i.test(path) ? code.replace(/\bVALUES\b[\s\S]*?(?:;[ \t]*\r?$|(?![\s\S]))/gim, "VALUES [removed];") : code;
 }

@@ -13,5 +13,6 @@ export function loadConfig(root: string): Config {
 
 export function saveConfig(root: string, config: Config): void {
   mkdirSync(join(root, DIR), { recursive: true });
+  writeFileSync(join(root, DIR, ".gitignore"), "*\n"); // hides this folder from Git, itself included
   writeFileSync(join(root, DIR, "config.json"), JSON.stringify(config, null, 2) + "\n");
 }
