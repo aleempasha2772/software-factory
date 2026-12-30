@@ -23,7 +23,7 @@ const status = () => execFileSync("git", ["status", "--porcelain"], { cwd: root,
 test("skills and agents are created and hidden from Git", async () => {
   const lines: string[] = [];
   await setupFiles(root, ["skills", "agents"], (l) => lines.push(l));
-  expect(lines).toHaveLength(5);
+  expect(lines).toHaveLength(7);
   expect(lines.every((l) => l.startsWith("created"))).toBe(true);
   expect(existsSync(join(root, ".github/skills/trace-code/SKILL.md"))).toBe(true);
   expect(status()).toBe("");
@@ -43,7 +43,8 @@ test("only the senior engineer can edit, and no agent can run commands", () => {
   const tools = Object.fromEntries(Object.entries(agentFiles("shop")).map(([path, text]) =>
     [path.match(/shop-(.+)\.agent/)![1], JSON.parse(text.match(/^tools: (.+)$/m)![1])]));
   expect(tools).toEqual({
-    architect: ["read", "search"], "senior-engineer": ["read", "search", "edit"], reviewer: ["read", "search"] });
+    architect: ["read", "search"], "senior-engineer": ["read", "search", "edit"], reviewer: ["read", "search"],
+    "security-reviewer": ["read", "search"] });
 });
 test("every agent and skill that the texts mention exists", () => {
   const files = { ...agentFiles("shop"), ...skillFiles("shop", []) };

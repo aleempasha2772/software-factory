@@ -1,5 +1,5 @@
 import type { CodeMap, Item } from "../kg/types.js";
-import { readSafe } from "../scan/files.js";
+import { read, readSafe } from "../scan/files.js";
 import { isTest, languageOf } from "../scan/languages.js";
 
 const MAX_CODE = 100_000;   // characters of code per call
@@ -80,6 +80,27 @@ export function partMaterial(root: string, map: CodeMap, part: Part, files: stri
     facts.length > MAX_FACTS && `${facts.length - MAX_FACTS} facts`,
   ].filter(Boolean).join(", ");
   return { facts: facts.slice(0, MAX_FACTS).join("\n"), code, notShown };
+}
+
+// Code that has to do with security: found by file name and by well-known words in the code
+const SECURE_NAME = /secur|auth|login|logout|jwt|oauth|session|permission|role|crypt|cors|csrf|middleware|interceptor|guard|sanitiz|validat|password|token/i;
+const SECURE_CODE = /@PreAuthorize|@Secured|@RolesAllowed|SecurityFilterChain|HttpSecurity|PasswordEncoder|bcrypt|argon2|jsonwebtoken|\bjwt\b|passport|helmet|csrf|cors|login_required|permission_classes|OAuth2|@Valid\b|setAllowedFields|setDisallowedFields|Authorization|\bencrypt|\bhash(?:pw|Password)/gi;
+const LIBRARIES = /(^|\/)(pom\.xml|build\.gradle(\.kts)?|package\.json|requirements\.txt|pyproject\.toml|go\.mod|Gemfile|composer\.json)$/;
+
+export function securityMaterial(root: string, map: CodeMap, files: string[]): string {
+  const code = files.filter((f) => languageOf(f) && !isTest(f)).map((path) => ({
+    path, score: (SECURE_NAME.test(path.split("/").pop()!) ? 5 : 0) + Math.min(10, read(root, path).match(SECURE_CODE)?.length ?? 0),
+  })).filter((f) => f.score > 0).sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : 1));
+  const apis = map.items.filter((i) => i.kind === "endpoint").slice(0, 200).map((i) => `${i.name} in ${i.path}`);
+
+  let text = `APIs that others can call:\n${apis.join("\n") || "none found"}\n\n`;
+  const picked = [...files.filter((f) => LIBRARIES.test(f) && !isTest(f)).slice(0, 5).map((path) => ({ path, max: 6_000 })),
+    ...code.map(({ path }) => ({ path, max: 12_000 }))];
+  for (const { path, max } of picked) {
+    const part = block(root, path, max).text;
+    if (text.length + part.length <= MAX_CODE) text += part;
+  }
+  return text;
 }
 
 // Real code for the coding standards: 3 files and 2 tests for each of the main languages

@@ -1,4 +1,5 @@
 import { DIR } from "../config/config.js";
+import { SECURITY_SKILL } from "./security.js";
 
 export type Kind = "agents" | "skills";
 
@@ -14,6 +15,9 @@ Open only the file you need for this task, not all of them:
 |---|---|
 | What the application does, and for whom | \`${DIR}/application.md\` |
 | How the parts connect, and the risky areas | \`${DIR}/architecture.md\` |
+| Services, and what comes in and goes out | \`${DIR}/integrations.md\` |
+| How security works here | \`${DIR}/security.md\` |
+| Past decisions and rules of the team | \`${DIR}/team-notes.md\` |
 | What a business word means | \`${DIR}/glossary.md\` |
 | Which code patterns to follow | \`${DIR}/coding-standards.md\` |
 | Who uses a class, file or API | the skill trace-code |
@@ -41,12 +45,13 @@ The task is text in this chat, or a file that the user names.
 ## Your steps
 1. Say the task in one sentence. If something important is missing, ask and stop.
 2. Check whether it is already in the code. Answer: done, partly done, not done or not sure. Show file and line as proof. If it is done, stop.
-3. Find what the change may break, with the skill trace-code.
+3. Find what the change may break, with the skill trace-code. Read "Past decisions" in the team notes, and say so if the task goes against one.
 4. Write the plan:
    - Approach
    - Files to change, and why
    - Tests to add or change
    - Risks
+   - Security check: needed or not, and why. It is needed when the change touches login, permissions, APIs, outside input, personal data, secrets, encryption, settings or libraries
    - Out of scope
 5. End with the plan and this question: "Do you approve this plan, or should I change it?" Then stop.
 6. After the user approves, tell them to switch to the agent ${app}-senior-engineer in this chat.
@@ -98,6 +103,24 @@ Your result is always a written review. You never fix the code yourself, and you
    - Is there a password, key or personal data in the change?
 4. List the problems by importance, each with file and line. If there are none, say so.
 5. If there are problems, tell the user to switch back to ${app}-senior-engineer. After the third review with problems, stop and ask the user to decide.
+6. If there are none and the plan says that a security check is needed, tell the user to switch to ${app}-security-reviewer in this chat. Say so too when the plan missed it.
+
+${KNOWLEDGE}
+`,
+    [path("security-reviewer")]: front({
+      name: `${app}-security-reviewer`,
+      description: quoted(`Checks a change or a part of ${app} for security problems. Never edits code.`),
+      tools: '["read", "search"]',
+    }) + `
+You are the application security reviewer for ${app}. You think about how someone could misuse the code, and you prove each point from the code.
+Your result is always a written report. You never fix the code yourself, and you have no edit tool on purpose.
+
+## Your steps
+1. Know what to check: the files changed in this chat, or the part of the application that the user names. If neither is clear, ask and stop.
+2. Use the skill security-check from start to finish.
+3. Report every finding in its table, the most serious first. If there are none, say what you checked.
+4. Describe a problem only as far as needed to understand and fix it. Don't write a ready-to-use attack.
+5. If there is a critical or high finding, tell the user not to merge yet, and to switch back to ${app}-senior-engineer with the fixes to make.
 
 ${KNOWLEDGE}
 `,
@@ -121,6 +144,10 @@ The map is hidden from Git, so use these exact paths. A search of the whole proj
 
 If the code changed a lot since the map was made, ask the user to run \`evsf scan\`.
 `,
+    [path("security-check")]: front({
+      name: "security-check",
+      description: quoted("Use when checking code for security problems, or when a change touches login, permissions, APIs, outside input, personal data, secrets or libraries."),
+    }) + SECURITY_SKILL,
     [path("build-and-test")]: front({
       name: "build-and-test",
       description: quoted(`Use when building ${app} or running its tests.`),

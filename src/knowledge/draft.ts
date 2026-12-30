@@ -4,8 +4,8 @@ import { DIR } from "../config/config.js";
 import { hash, loadManifest, writeSafely, type Result } from "../generate/write.js";
 import type { CodeMap } from "../kg/types.js";
 import type { Ask } from "../runtime/copilot.js";
-import { partMaterial, partsOf, samples } from "./material.js";
-import { DOCS, docPrompt, Notes, partPrompt } from "./prompts.js";
+import { partMaterial, partsOf, samples, securityMaterial } from "./material.js";
+import { DOCS, docPrompt, Notes, partPrompt, type Doc } from "./prompts.js";
 
 const MAX_NOTES = 120_000; // characters of notes per document
 const AT_ONCE = 4;         // calls to Copilot at the same time
@@ -38,8 +38,9 @@ export function checkNotes(notes: Notes, prompt: string, files: Set<string>) {
   return { good, doubtful };
 }
 
-function asMarkdown(title: string, notes: Notes, doubtful: string[]): string {
-  const lines = [`# ${title}`, "", "> Status: DRAFT. Written by Copilot, not yet checked by a person.", ""];
+function asMarkdown(doc: Doc, notes: Notes, doubtful: string[]): string {
+  const lines = [`# ${doc.title}`, "", "> Status: DRAFT. Written by Copilot, not yet checked by a person.", ...(doc.note ? [">", `> ${doc.note}`] : []), ""];
+  if (!notes.sections.length) lines.push("Copilot found nothing to say about this in the files it was given.", "");
   for (const section of notes.sections) {
     lines.push(`## ${section.heading}`, "");
     for (const s of section.statements) lines.push(`- ${s.text} (${s.sources.map((x) => `\`${x}\``).join(", ")})`);
@@ -88,7 +89,7 @@ export async function draftDocs(
   }
 
   // Step B: one call for each document
-  const material = { notes, samples: samples(root, map, files) };
+  const material = { notes, samples: samples(root, map, files), security: securityMaterial(root, map, files) };
   const results: Record<string, Result | "up to date"> = {};
   await inGroups(DOCS, async (doc) => {
     const path = `${DIR}/${doc.file}`;
@@ -99,7 +100,7 @@ export async function draftDocs(
     }
     log(`Writing ${doc.file}`);
     const { good, doubtful } = checkNotes(await ask(prompt, Notes), prompt, known);
-    results[path] = writeSafely(root, path, asMarkdown(doc.title, good, doubtful), "draft", hash(prompt));
+    results[path] = writeSafely(root, path, asMarkdown(doc, good, doubtful), "draft", hash(prompt));
   });
   return results;
 }

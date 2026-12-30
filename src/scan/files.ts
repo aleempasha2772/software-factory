@@ -46,6 +46,11 @@ export const hideSecrets = (code: string): string =>
 
 // Use this for everything that goes into a prompt. SQL files also lose their data rows, because those can be real records.
 export function readSafe(root: string, path: string): string {
-  const code = hideSecrets(read(root, path));
+  let code = hideSecrets(read(root, path));
+  // Settings and text files have no quotes around values: "password: abc"
+  if (/\.(md|txt|ya?ml|properties|toml|ini|conf|xml)$/i.test(path)) {
+    code = code.replace(new RegExp(`^(.*${SECRET}[\\w.-]*["'\`]?\\s*[:=]\\s*)(?!["']?\\[removed\\])\\S+`, "gim"), "$1[removed]")
+      .replace(new RegExp(`(<[\\w.-]*${SECRET}[\\w.-]*>)[^<]+(<)`, "gi"), "$1[removed]$2");
+  }
   return /\.sql$/i.test(path) ? code.replace(/\bVALUES\b[\s\S]*?(?:;[ \t]*\r?$|(?![\s\S]))/gim, "VALUES [removed];") : code;
 }

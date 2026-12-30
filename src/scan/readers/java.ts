@@ -1,5 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { Language, Parser, type Node } from "web-tree-sitter";
+import { readJavaCalls, type WebCall } from "./java-calls.js";
+import { all, kids, lineOf } from "./tree.js";
 
 export interface Endpoint { verb: string; path: string; line: number }
 export interface JavaType {
@@ -9,6 +11,7 @@ export interface JavaType {
   imports: string[];
   endpoints: Endpoint[];          // offered by a controller
   feign?: { service: string; calls: Endpoint[] };
+  calls: WebCall[];               // made with RestTemplate, WebClient or RestClient
   listens: string[]; publishes: string[];
   table?: string;
   unclear: string[];              // things the reader saw but could not work out
@@ -32,10 +35,6 @@ export async function startJavaReader(): Promise<void> {
   parser.setLanguage(await Language.load(grammar));
 }
 
-const kids = (n: Node | null | undefined): Node[] => (n?.namedChildren ?? []).filter((c): c is Node => !!c);
-const all = (n: Node | null | undefined, ...types: string[]): Node[] =>
-  (n?.descendantsOfType(types) ?? []).filter((c): c is Node => !!c);
-const lineOf = (n: Node) => n.startPosition.row + 1;
 
 function annotationsOf(n: Node): Node[] {
   const modifiers = kids(n).find((c) => c.type === "modifiers");
@@ -85,7 +84,7 @@ export function readJava(source: string): JavaType[] {
     const mark = (wanted: string) => marks.find((m) => annotationName(m) === wanted);
     const type: JavaType = {
       name, fullName: outer ? `${outer}.${name}` : name, kind: KINDS[node.type], line: lineOf(node),
-      annotations: names, uses: [], imports, endpoints: [], listens: [], publishes: [], unclear: [],
+      annotations: names, uses: [], imports, endpoints: [], calls: [], listens: [], publishes: [], unclear: [],
     };
     const body = node.childForFieldName("body");
     const members = kids(body).flatMap((m) => (m.type === "enum_body_declarations" ? kids(m) : [m]));
@@ -141,8 +140,13 @@ export function readJava(source: string): JavaType[] {
       else type.unclear.push(`line ${lineOf(call)}: Kafka topic is not plain text`);
     }
 
-    // Calls made with RestTemplate, WebClient or RestClient are not followed yet, so report them
-    for (const text of members.filter((m) => !KINDS[m.type]).flatMap((m) => all(m, "string_literal"))) {
+    // Outgoing web calls. Any other web address in the code is reported, so nothing is hidden
+    const own = members.filter((m) => !KINDS[m.type]);
+    type.calls = readJavaCalls(own, imports);
+    const hostOf = (url: string) => url.match(/^\w+:\/\/[^/]*/)?.[0];
+    const followed = new Set(type.calls.map((c) => hostOf(c.url)));
+    for (const text of own.flatMap((m) => all(m, "string_literal"))) {
+      if (followed.has(hostOf(text.text.slice(1, -1)))) continue;
       if (/^"(https?|lb):\/\//.test(text.text)) type.unclear.push(`line ${lineOf(text)}: web address ${text.text} is not followed`);
     }
 

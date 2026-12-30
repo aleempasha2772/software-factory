@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DIR, loadConfig, saveConfig } from "../config/config.js";
 import { buildMap } from "../kg/build.js";
+import { saveIntegrations } from "../kg/integrations.js";
 import { saveMap } from "../kg/store.js";
 import type { CodeMap } from "../kg/types.js";
 import { listFiles } from "./files.js";
@@ -28,6 +29,7 @@ export async function scanProject(root: string, save = true): Promise<ScanResult
   if (save) {
     saveConfig(root, config);
     saveMap(root, map);
+    saveIntegrations(root, map, stack.map((s) => s.name));
     writeFileSync(join(root, DIR, "stack.json"), JSON.stringify(stack, null, 2) + "\n");
     writeFileSync(join(root, DIR, "tech-stack.md"), stackAsMarkdown(stack));
   }

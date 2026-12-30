@@ -41,8 +41,8 @@ async function run(ask: Ask) {
 test("the documents are created, checked and hidden from Git", async () => {
   const { ask, prompts } = fakeCopilot();
   const results = await run(ask);
-  expect(Object.values(results)).toEqual(["created", "created", "created", "created"]);
-  expect(prompts).toHaveLength(2 + 4); // 2 modules, 4 documents
+  expect(Object.values(results)).toEqual(Array(5).fill("created"));
+  expect(prompts).toHaveLength(2 + 5); // 2 modules, 5 documents
   const doc = text(".software-factory/architecture.md");
   expect(doc).toMatch(/Status: DRAFT/);
   expect(doc).toMatch(/- A true statement\. \(`\w/);
@@ -118,6 +118,24 @@ test("passwords are removed in the usual forms", () => {
   for (const line of hidden) expect(hideSecrets(line)).not.toContain("hunter2");
   const code = "token = readToken(); if (password == null) return http://host:8080/a;";
   expect(hideSecrets(code)).toBe(code);
+});
+test("passwords without quotes are removed from settings and text files", () => {
+  put("a/application.yml", "spring:\n  datasource:\n    password: hunter2\n    url: jdbc:x\napi-key: hunter2");
+  put("a/README.md", "Login with password: hunter2 today");
+  put("a/pom.xml", "<db.password>hunter2</db.password><version>1</version>");
+  for (const f of ["a/application.yml", "a/README.md", "a/pom.xml"]) expect(readSafe(root, f)).not.toContain("hunter2");
+  expect(readSafe(root, "a/application.yml")).toContain("url: jdbc:x");
+  expect(readSafe(root, "a/pom.xml")).toContain("<version>1</version>");
+});
+test("the security document is written from security code first", async () => {
+  put("order-service/src/main/java/com/x/SecurityConfig.java", "package com.x; class SecurityConfig { SecurityFilterChain chain(HttpSecurity http) { return null; } }");
+  const { ask, prompts } = fakeCopilot();
+  await run(ask);
+  const prompt = prompts.find((p) => p.includes('write the "Security" document'))!;
+  expect(prompt).toContain("GET /orders/{}");
+  expect(prompt).toContain("SecurityFilterChain");
+  expect(prompt).not.toContain("--- order-service/src/main/java/com/x/OrderDto.java");
+  expect(text(".software-factory/security.md")).toMatch(/not what is right/);
 });
 test("SQL files are sent without their data rows", () => {
   put("db/data.sql", "CREATE TABLE owners (id INT, name TEXT);\nINSERT INTO owners VALUES\n (1, 'Ann; Lee'),\n (2, 'Bob');\nCREATE INDEX i ON owners (name);\nINSERT INTO owners VALUES (3, 'Cid')");

@@ -36,7 +36,7 @@ ${code}
 </code>`;
 }
 
-export interface Doc { file: string; title: string; from: "notes" | "samples"; job: string }
+export interface Doc { file: string; title: string; from: "notes" | "samples" | "security"; job: string; note?: string }
 export const DOCS: Doc[] = [
   { file: "application.md", title: "Application", from: "notes",
     job: "Explain what this application does. Sections: Purpose, Users, Main features, Main flows. At most 6 statements in each section." },
@@ -46,6 +46,9 @@ export const DOCS: Doc[] = [
     job: 'List the business words used here and what they mean, never technical words. One section called Words, one statement for each word, at most 25. Write each one as "Word: meaning".' },
   { file: "coding-standards.md", title: "Coding standards", from: "samples",
     job: "Describe the coding patterns that this code already follows. Make one section for each language, with at most 8 statements, and cover structure, naming, error handling and tests. Leave out what every project in that language does." },
+  { file: "security.md", title: "Security", from: "security",
+    note: "This describes what the code does today, not what is right. The skill security-check has the rules.",
+    job: "Describe how this application protects itself today, for a security reviewer. Sections: Login, Access rights, Input checks, Secrets, Private data, Encryption, Settings and libraries. At most 6 statements in each section. Name the class, function or library that does the work. Leave out a section when the material shows nothing for it. Never repeat a secret." },
 ];
 
 export function docPrompt(doc: Doc, app: string, material: string): string {
