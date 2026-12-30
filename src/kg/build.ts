@@ -1,8 +1,11 @@
 import { posix } from "node:path";
 import { read } from "../scan/files.js";
+import { isTest, languageOf } from "../scan/languages.js";
+import { makeFinder, readAnyCode } from "../scan/readers/anycode.js";
 import { readJava, startJavaReader, type JavaType } from "../scan/readers/java.js";
 import type { CodeMap, Item, Link } from "./types.js";
 
+const BUILD_FILE = /(^|\/)(pom\.xml|build\.gradle(\.kts)?|package\.json|pyproject\.toml|requirements\.txt|go\.mod|Cargo\.toml|composer\.json|Gemfile)$|\.(cs|vb|fs)proj$/;
 const sortBy = <T>(list: T[], key: (t: T) => string) => list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 
 export async function buildMap(root: string, files: string[]): Promise<CodeMap> {
@@ -14,7 +17,7 @@ export async function buildMap(root: string, files: string[]): Promise<CodeMap> 
   const addLink = (link: Link) => links.set(`${link.from}|${link.kind}|${link.to}`, link);
 
   // A module is the nearest folder with a build file
-  const moduleDirs = files.filter((f) => /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/.test(f))
+  const moduleDirs = files.filter((f) => BUILD_FILE.test(f))
     .map((f) => posix.dirname(f)).sort((a, b) => b.length - a.length);
   const dirOf = (path: string) => moduleDirs.find((d) => d === "." || path.startsWith(d + "/")) ?? ".";
   const moduleName = (dir: string) => (dir === "." ? "root" : dir);
@@ -29,7 +32,7 @@ export async function buildMap(root: string, files: string[]): Promise<CodeMap> 
   }
 
   const types: { type: JavaType; path: string; dir: string; id: string }[] = [];
-  for (const path of files.filter((f) => f.endsWith(".java") && !/(^|\/)src\/test\//.test(f))) {
+  for (const path of files.filter((f) => f.endsWith(".java") && !isTest(f))) {
     const dir = dirOf(path);
     for (const type of readJava(read(root, path))) {
       const id = `${moduleName(dir)}:${type.fullName}`;
@@ -76,6 +79,19 @@ export async function buildMap(root: string, files: string[]): Promise<CodeMap> 
       if (target) addLink({ from: id, to: target.id, kind: "calls", path, line: call.line, status: named ? "exact" : "guess" });
       else unclear.push(`${path} line ${call.line}: no endpoint found for ${call.verb} ${call.path} on "${type.feign!.service}"`);
     }
+  }
+
+  // Every other language: each file is an item, and imports, calls and includes become links
+  const others = files.filter((f) => !f.endsWith(".java") && languageOf(f) && !isTest(f));
+  const find = makeFinder(others);
+  const fileId = (path: string) => `file:${path}`;
+  for (const path of others) {
+    const text = read(root, path);
+    if (text.includes("\0")) continue; // not text
+    addItem({ id: fileId(path), kind: `${languageOf(path)} file`, name: posix.basename(path), module: moduleName(dirOf(path)), path, line: 1 });
+    const found = readAnyCode(path, text, find);
+    unclear.push(...found.unclear);
+    for (const r of found.references) addLink({ from: fileId(path), to: fileId(r.to), kind: "refers to", path, line: r.line, status: r.status });
   }
 
   return {
