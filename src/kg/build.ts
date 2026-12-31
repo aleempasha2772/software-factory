@@ -51,7 +51,7 @@ export async function buildMap(root: string, files: string[]): Promise<CodeMap> 
   }
 
   const endpoints: { id: string; dir: string; verb: string; path: string }[] = [];
-  const addEndpoint = (from: string, dir: string, path: string, e: { verb: string; path: string; line: number }, status: Link["status"]) => {
+  const addEndpoint = (from: string, dir: string, path: string, e: { verb: string; path: string; line: number }, status: "exact" | "guess") => {
     let id = `${moduleName(dir)}:${e.verb} ${e.path}`;
     // Two files with the same uncertain path are different APIs: each gets its own prefix somewhere else
     if (status === "guess" && items.has(id) && items.get(id)!.path !== path) id += ` in ${path}`;

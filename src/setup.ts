@@ -1,6 +1,7 @@
 import { loadConfig } from "./config/config.js";
 import { KINDS, templateFiles, type Kind } from "./generate/templates.js";
 import { hideFromGit, outdated, previewWrite, removeOutdated, writeSafely } from "./generate/write.js";
+import { BUSINESS_MAP, draftBusinessMap, planBusinessMap } from "./knowledge/business.js";
 import { draftDocs, planParts } from "./knowledge/draft.js";
 import { DOCS } from "./knowledge/prompts.js";
 import { makeAsk, withCopilot } from "./runtime/copilot.js";
@@ -38,6 +39,23 @@ export async function setupKnowledge(root: string, log: Log, scan?: ScanResult):
   const written = await withCopilot((client) =>
     draftDocs(root, loadConfig(root).app, files, stackAsMarkdown(stack), map, makeAsk(client, model), log));
   for (const [path, outcome] of Object.entries(written)) show(log, outcome, path);
+  return true;
+}
+
+// Copilot connects the business words, rules and areas to the code. One call. Returns false when the user says no.
+export async function setupOntology(root: string, log: Log): Promise<boolean> {
+  const model = savedModel(root);
+  const { map } = await scanProject(root);
+  const plan = planBusinessMap(root, map);
+  if (!plan.subjects.length) throw new Error("There are no words or areas yet. Run evsf setup knowledge first.");
+  if (plan.upToDate) { log("The business map is up to date."); return true; }
+  if (plan.subjects.some((s) => s.status !== "confirmed")) {
+    log("The glossary or the change areas are still drafts. Run evsf confirm first, or you may have to do this again.");
+  }
+  log(`Copilot will be called once with ${model}. It gets ${plan.subjects.length} words, rules and areas, and the names of ${plan.items.length} code items. No code is sent.`);
+  if ((await question("Continue? (y/n) ")).toLowerCase() !== "y") { log("Nothing was sent."); return false; }
+  show(log, await withCopilot((client) => draftBusinessMap(root, plan, makeAsk(client, model))), BUSINESS_MAP);
+  await scanProject(root); // puts the new links into the map
   return true;
 }
 

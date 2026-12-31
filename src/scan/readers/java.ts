@@ -27,8 +27,10 @@ const VERBS: Record<string, string> = {
 };
 
 let parser: Parser | undefined;
-export async function startJavaReader(): Promise<void> {
-  if (parser) return;
+let starting: Promise<void> | undefined;
+// Loads the reader once, also when several scans start at the same time: two copies would damage each other's memory
+export const startJavaReader = (): Promise<void> => (starting ??= load());
+async function load(): Promise<void> {
   await Parser.init();
   const grammar = fileURLToPath(new URL("../../../grammars/tree-sitter-java.wasm", import.meta.url));
   parser = new Parser();

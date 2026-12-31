@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hash, loadManifest, saveManifest } from "../generate/write.js";
 import { git } from "../scan/files.js";
+import { BUSINESS_MAP } from "./business.js";
 
 const DRAFT_LINE = /^> Status: DRAFT.*$/m;
 
@@ -11,7 +12,7 @@ export function drafts(root: string): string[] {
   return Object.entries(loadManifest(root)).filter(([path, entry]) => {
     if (entry.status === "ready" || !existsSync(join(root, path))) return false;
     return entry.status === "draft" || DRAFT_LINE.test(readFileSync(join(root, path), "utf8"));
-  }).map(([path]) => path).sort();
+  }).map(([path]) => path).sort((a, b) => Number(a === BUSINESS_MAP) - Number(b === BUSINESS_MAP) || (a < b ? -1 : 1)); // the business map is built on the others, so it comes last
 }
 
 function currentCommit(root: string): string {

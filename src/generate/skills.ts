@@ -66,7 +66,8 @@ The map is hidden from Git, so use these exact paths. A search of the whole proj
 2. Look in \`${DIR}/map/links.jsonl\` for that id. In \`to\`, it is being used. In \`from\`, it uses something.
 3. If a class or file "offers" an API, look for the id of the API too. That finds other services that call it.
 4. Open the files to confirm. A link with the status "guess" must be checked in the code.
-5. Say what the map can't show: test files, objects used only inside a method, and everything in \`${DIR}/map/unclear.txt\` that matters here. Search the code for the name to find those.
+5. Business words, rules and risky areas are in the same map, as items of the kind "word", "rule" and "area". Their links are "found in", "applies to" and "covers". Name every rule that applies to the code you found. Only the status "confirmed" was checked by a person.
+6. Say what the map can't show: test files, objects used only inside a method, and everything in \`${DIR}/map/unclear.txt\` that matters here. Search the code for the name to find those.
 
 If the code changed a lot since the map was made, ask the user to run \`evsf scan\`.`);
 

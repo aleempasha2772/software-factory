@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { listFiles } from "../src/scan/files.js";
 import { buildMap } from "../src/kg/build.js";
 import { whoUses } from "../src/kg/query.js";
@@ -52,4 +52,11 @@ test("languages and test files are recognised", () => {
   expect(languageOf("README.md")).toBeUndefined();
   expect(["src/test/java/A.java", "web/a.spec.ts", "tests/a.py", "x/test_a.py"].every(isTest)).toBe(true);
   expect(["src/main/java/com/x/test/A.java", "src/latest/a.ts", "contest.py"].some(isTest)).toBe(false);
+});
+test("several scans at the same time share one Java reader", async () => {
+  vi.resetModules();
+  const { startJavaReader } = await import("../src/scan/readers/java.js");
+  const first = startJavaReader();
+  expect(startJavaReader()).toBe(first);
+  await first;
 });

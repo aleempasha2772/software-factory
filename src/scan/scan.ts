@@ -4,8 +4,10 @@ import { DIR, loadConfig, saveConfig } from "../config/config.js";
 import { saveStarters } from "../generate/starters.js";
 import { buildMap } from "../kg/build.js";
 import { saveIntegrations } from "../kg/integrations.js";
+import { checkMap } from "../kg/ontology.js";
 import { saveMap } from "../kg/store.js";
 import type { CodeMap } from "../kg/types.js";
+import { withBusiness } from "../knowledge/business.js";
 import { listFiles } from "./files.js";
 import { detectStack, stackAsMarkdown, type Found } from "./stack.js";
 
@@ -29,7 +31,8 @@ export async function scanProject(root: string, save = true): Promise<ScanResult
   const map = await buildMap(root, files);
   if (save) {
     saveConfig(root, config);
-    saveMap(root, map);
+    const all = withBusiness(root, map);
+    saveMap(root, { ...all, unclear: [...all.unclear, ...checkMap(all)] }); // the prompts use the code map only, so words and rules can't influence them
     saveStarters(root);
     saveIntegrations(root, map, stack.map((s) => s.name));
     writeFileSync(join(root, DIR, "stack.json"), JSON.stringify(stack, null, 2) + "\n");

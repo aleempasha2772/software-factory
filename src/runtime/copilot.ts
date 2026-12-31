@@ -1,5 +1,8 @@
+import { join } from "node:path";
 import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
 import { z } from "zod";
+import { insidePath } from "../run/plan.js";
+import { isPrivate } from "../scan/files.js";
 
 // Starts Copilot, checks the sign-in, runs the work, and always stops Copilot again.
 export async function withCopilot<T>(work: (client: CopilotClient) => Promise<T>): Promise<T> {
@@ -65,5 +68,73 @@ export function makeAsk(client: CopilotClient, model: string): Ask {
       }
     }
     throw new Error(`Copilot failed 3 times: ${String(lastError)}`);
+  };
+}
+
+// Does one step of a run. Without `access`, it can read the project. With a list of files, it can change only those. With "nothing", it only answers.
+export type Worker = <T>(prompt: string, schema: z.ZodType<T>, access?: string[] | "nothing") => Promise<T>;
+
+const READ_TOOLS = ["skill", "view", "rg", "grep", "glob"]; // no shell and no web
+const EDIT_TOOLS = ["apply_patch", "edit", "create"];
+const STEP_LIMIT = 10 * 60_000;
+const MAX_TURNS = 60; // Copilot can go round in circles, and every turn costs
+
+// Decides about every single file access of Copilot. Exported for the tests.
+export function gate(root: string, mayChange: string[], log: (line: string) => void) {
+  return (request: { kind: string; path?: string; fileName?: string; fileEdits?: { path?: string }[] }) => {
+    const refuse = (feedback: string) => ({ kind: "reject" as const, feedback });
+    if (request.kind === "read") {
+      const path = insidePath(root, request.path ?? "..");
+      if (path === undefined) return refuse("Only files of this project can be read.");
+      return isPrivate(path) ? refuse("This file may hold secrets.") : { kind: "approve-once" as const };
+    }
+    if (request.kind === "write") {
+      const names = [request.fileName ?? "..", ...(request.fileEdits ?? []).flatMap((f) => (f.path ? [f.path] : []))];
+      const paths = names.map((name) => insidePath(root, name));
+      if (paths.every((p) => p !== undefined && mayChange.includes(p))) { log(`  changes ${paths[0]}`); return { kind: "approve-once" as const }; }
+      log(`  refused to change ${names[0]}`);
+      return refuse(mayChange.length ? "This file is not in the approved plan. Name it in otherFiles." : "Nothing can be changed in this step.");
+    }
+    return refuse("This is not allowed in a run.");
+  };
+}
+
+export function asksForSecrets(args: unknown): boolean {
+  if (!args || typeof args !== "object") return false;
+  return Object.entries(args).filter(([name]) => /glob|path|file|include/i.test(name))
+    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+    .some((value) => typeof value === "string" && isPrivate(value.replace(/[*{}]/g, "")));
+}
+
+export function makeWorker(client: CopilotClient, model: string, root: string, log: (line: string) => void): Worker {
+  return async (prompt, schema, access = []) => {
+    if (access === "nothing") return makeAsk(client, model)(prompt, schema);
+    const mayChange = access;
+    // Reading can be tried again. A half-done change can't, so that stops the run.
+    for (let attempt = 1; ; attempt++) {
+      const session = await client.createSession({
+        model, workingDirectory: root,
+        tools: { availableTools: [...READ_TOOLS, ...(mayChange.length ? EDIT_TOOLS : [])] },
+        execution: { maxToolTurns: MAX_TURNS },
+        skills: { enabled: true, directories: [join(root, ".github/skills")] },
+        // A search has no file name to approve, so a search for secret files is refused here
+        hooks: { handlers: { onPreToolUse: ({ toolArgs }) => (asksForSecrets(toolArgs) ? { permissionDecision: "deny", permissionDecisionReason: "These files may hold secrets." } : undefined) } },
+        permissions: { onRequest: gate(root, mayChange, log) as never },
+      });
+      let said = "";
+      session.on("assistant.message", (event) => { said = event.data.content || said; });
+      try {
+        return await session.sendAndWait(prompt, schema, STEP_LIMIT);
+      } catch (error) {
+        // Copilot finished, but answered in plain text. Ask once more for the format: the work itself is not repeated.
+        if (error instanceof SyntaxError || error instanceof z.ZodError) {
+          const again = await session.sendAndWait("Your last answer was not in the required format. Give the same answer again, only in that format.", schema, STEP_LIMIT).catch(() => undefined);
+          if (again !== undefined) return again;
+        }
+        if (mayChange.length || attempt === 2) throw new Error(`Copilot could not finish this step: ${String(error)}${said ? `\nIts last words: ${said.slice(0, 500)}` : ""}`);
+      } finally {
+        await session.disconnect();
+      }
+    }
   };
 }

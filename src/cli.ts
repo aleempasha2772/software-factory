@@ -1,14 +1,19 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { Command } from "commander";
 import { DIR, loadConfig, saveConfig } from "./config/config.js";
-import { whoUses } from "./kg/query.js";
+import { about, findItems, whoUses } from "./kg/query.js";
 import { loadMap } from "./kg/store.js";
+import { BUSINESS_MAP } from "./knowledge/business.js";
 import { confirmFile, drafts } from "./knowledge/confirm.js";
 import { allowedModels, testModel, withCopilot } from "./runtime/copilot.js";
 import { runDoctor } from "./runtime/doctor.js";
+import { startEvals } from "./evals/start.js";
+import { startRun } from "./run/start.js";
 import { projectRoot } from "./scan/files.js";
 import { scanProject } from "./scan/scan.js";
-import { previewSetup, setupAll, setupFiles, setupKnowledge } from "./setup.js";
+import { previewSetup, setupAll, setupFiles, setupKnowledge, setupOntology } from "./setup.js";
 import { pick, question } from "./terminal.js";
 
 const program = new Command("evsf").description("Sets up a software factory in this project");
@@ -46,6 +51,8 @@ program.command("scan").description("Find the tech stack and build the code map.
   console.log(`APIs:         ${count("endpoint")}`);
   if (otherFiles) console.log(`Other files:  ${otherFiles}`);
   console.log(`Links:        ${map.links.length}`);
+  const business = loadMap(projectRoot()).items.filter((i) => ["word", "rule", "area"].includes(i.kind)).length;
+  if (business) console.log(`Business:     ${business} words, rules and areas`);
   console.log(`Unclear:      ${map.unclear.length}  (see ${DIR}/map/unclear.txt)`);
 });
 
@@ -61,6 +68,14 @@ program.command("who-uses <name>").description("Show what uses a class or file")
   for (const l of links) console.log(`${l.from}  ${l.kind}  ${l.to}  [${l.status}]  ${l.path}:${l.line}`);
 });
 
+program.command("about <name>").description("Show what the map knows about a business word, rule, area, class, table or API").action((name: string) => {
+  const map = loadMap(projectRoot());
+  const found = findItems(map, name);
+  if (!found.length) console.log(`Nothing found for ${name}.`);
+  for (const item of found.slice(0, 5)) console.log(`${about(map, item).join("\n")}\n`);
+  if (found.length > 5) console.log(`${found.length - 5} more. Use a more exact name.`);
+});
+
 const setup = program.command("setup").description("Create the documents, skills, agents and instructions for this project")
   .option("--dry-run", "show what would happen, without writing or sending anything")
   .action((options: { dryRun?: boolean }) =>
@@ -69,14 +84,26 @@ const setup = program.command("setup").description("Create the documents, skills
 setup.command("knowledge").description("Only the documents. Sends parts of your code to Copilot").action(async () => {
   if (await setupKnowledge(projectRoot(), console.log)) console.log("Next: evsf confirm");
 });
+setup.command("ontology").description("Link business words, rules and areas to the code. One Copilot call").action(async () => {
+  if (await setupOntology(projectRoot(), console.log)) console.log("Next: evsf confirm");
+});
 setup.command("skills").description("Only the skills. Uses no AI").action(() => setupFiles(projectRoot(), ["skills"], console.log));
 setup.command("agents").description("Only the agents. Uses no AI").action(() => setupFiles(projectRoot(), ["agents"], console.log));
 setup.command("instructions").description("Only the instructions. Uses no AI").action(() => setupFiles(projectRoot(), ["instructions"], console.log));
 
+program.command("run [task]").description("Carry out a task: plan, your approval, change, checks, tests, review, memory")
+  .option("--continue", "go on with the last run")
+  .action((task: string | undefined, options: { continue?: boolean }) => startRun(projectRoot(), task, !!options.continue));
+
+program.command("eval").description("Let the agents do sample tasks, and compare the result with last time")
+  .option("--only <name>", "only the tasks with this text in their name")
+  .option("--list", "show the tasks, without calling Copilot")
+  .action((options: { only?: string; list?: boolean }) => startEvals(projectRoot(), options));
+
 program.command("confirm").description("Check the drafts one by one and accept them").action(async () => {
   const root = projectRoot();
   const waiting = drafts(root);
-  if (!waiting.length) return console.log("Nothing to confirm.");
+  if (!waiting.length) return console.log(`Nothing to confirm.${existsSync(join(root, BUSINESS_MAP)) ? "" : " Next: evsf setup ontology"}`);
   console.log(`${waiting.length} document(s) to check. A source shows where a statement comes from, not that it is true.`);
   for (const path of waiting) {
     console.log(`\nOpen ${path} in your editor. Read it, fix it, and save it.`);
@@ -91,6 +118,7 @@ program.command("confirm").description("Check the drafts one by one and accept t
   }
   const left = drafts(root).length;
   console.log(left ? `\n${left} still to check. Run evsf confirm again.` : "\nAll documents are confirmed.");
+  if (!left && !existsSync(join(root, BUSINESS_MAP))) console.log("Next: evsf setup ontology");
 });
 
 program.parseAsync().catch((error) => {

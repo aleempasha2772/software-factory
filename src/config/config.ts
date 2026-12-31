@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 export const DIR = ".software-factory";
-export interface Config { app: string; model?: string; exclude: string[] }
+export interface Config { app: string; model?: string; exclude: string[]; test?: string[] }
 
 export function loadConfig(root: string): Config {
   const file = join(root, DIR, "config.json");

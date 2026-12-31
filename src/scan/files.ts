@@ -7,6 +7,9 @@ const BLOCKED_FILES = [
   /^\.env/i, /\.(pem|key|p12|pfx|jks|keystore)$/i, /^id_(rsa|ed25519)/i,
   /credential|secret/i, /\.(log|dump|csv|xlsx?|zip|jar|class)$/i,
 ];
+// Data files that look like they hold secrets. Source code such as SecretService.java is fine.
+export const isPrivate = (path: string): boolean =>
+  !/\.(java|ts|tsx|js|jsx|py|cbl|cob|cpy)$/i.test(path) && BLOCKED_FILES.some((rule) => rule.test(basename(path)));
 const MAX_BYTES = 1_000_000;
 
 export function git(root: string, ...args: string[]): string {
@@ -22,9 +25,7 @@ export function listFiles(root: string, exclude: string[] = []): string[] {
   const all = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard");
   return [...new Set(all.split("\0"))].filter((path) => {
     if (!path || BLOCKED_FOLDERS.test(path)) return false;
-    // Block secret-looking data files, but keep source code such as SecretService.java
-    const isCode = /\.(java|ts|tsx|js|jsx|py|cbl|cob|cpy)$/i.test(path);
-    if (!isCode && BLOCKED_FILES.some((rule) => rule.test(basename(path)))) return false;
+    if (isPrivate(path)) return false;
     if (exclude.some((folder) => path.startsWith(folder))) return false;
     const info = lstatSync(join(root, path), { throwIfNoEntry: false });
     return !!info && info.isFile() && info.size <= MAX_BYTES; // also skips symbolic links
