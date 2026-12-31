@@ -1,18 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { sandbox } from "../src/evals/run.js";
 import { changedFiles, diffOf } from "../src/run/changes.js";
 import { planProblems, type Plan } from "../src/run/plan.js";
-import { accept, carryOn, checkStart } from "../src/run/runner.js";
+import { accept, NO_EFFECT, carryOn, checkStart } from "../src/run/runner.js";
 import { lastRun, newRun, type Run } from "../src/run/state.js";
 import { asksForSecrets, gate, type Worker } from "../src/runtime/copilot.js";
 import { scanProject } from "../src/scan/scan.js";
 
+const outside = mkdtempSync(join(tmpdir(), "evsf-outside-")); // a folder that is not in the project
 let root: string, run: Run, lines: string[];
 const plan = (...paths: string[]): Plan => ({
-  status: "plan", answer: "do it", files: paths.map((path) => ({ path, action: "change", reason: "r" })), tests: [], risks: [], security: { needed: false, why: "" }, outOfScope: [], questions: [] });
+  status: "plan", answer: "do it", files: paths.map((path) => ({ path, action: "change", reason: "r" })), tests: [], risks: [], security: { needed: false, why: "" }, outOfScope: [], usedBy: ["the shop"], questions: [] });
 const add = (path: string, text = "\n// more\n") => writeFileSync(join(root, path), (existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8") : "") + text);
 const DONE = { summary: "did it", question: "", notDone: [], otherFiles: [] };
 const FINE = { summary: "good", problems: [] };
@@ -100,6 +102,17 @@ test("the person can keep the code as it is, but never with failing tests", asyn
   expect(await go(worker({ plan: [plan("src/orders.js")], implement: [change("src/orders.js", "\nthrow new Error('x');\n")], review: [], memory: [] }))).toBe(false);
   expect(run.canAccept).toBe(false);
 });
+test("the person is warned when nothing uses the change, but only then", async () => {
+  const asked: string[] = [];
+  const question = async (text: string) => { asked.push(text); return "y"; };
+  const start = (p: Plan) => carryOn(root, run, { worker: worker({ plan: [p], implement: [], review: [], memory: [] }), log: () => {}, question, until: "first tests" });
+  await start(plan("src/orders.js"));
+  expect(asked).toHaveLength(1); // the approval
+  run = newRun(root, "x", run.base);
+  await start({ ...plan("src/orders.js"), usedBy: [] });
+  expect(asked[1]).toContain(NO_EFFECT);
+  expect(run.answers).toHaveLength(1);
+});
 test("a question without an answer changes nothing", async () => {
   expect(await go(worker({ plan: [{ ...plan("src/orders.js"), questions: ["Log it?"] }], implement: [change()], review: [], memory: [] }), [""])).toBe(false);
   expect(run.step).toBe("approve");
@@ -109,7 +122,7 @@ test("a file outside the plan stops the run", async () => {
   const w = worker({ plan: [plan("src/orders.js")], implement: [() => { add("src/orders.js"); add("src/new.js"); return DONE; }], review: [FINE], memory: [MEMORY] });
   expect(await go(w)).toBe(false);
   expect(run.stopped).toContain("src/new.js");
-  execFileSync("rm", [join(root, "src/new.js")]);
+  rmSync(join(root, "src/new.js"));
   expect(await go(w)).toBe(true); // goes on after the person cleaned up
 });
 test("failing tests stop the run, and the repair gets the output", async () => {
@@ -157,7 +170,7 @@ test("a run is saved and refuses a wrong start", async () => {
   await expect(go(worker({ plan: [], implement: [], review: [], memory: [] }))).rejects.toThrow("new commit");
 });
 test("bad plans are refused by code", () => {
-  symlinkSync("/etc", join(root, "out"));
+  symlinkSync(outside, join(root, "out"), "junction");
   writeFileSync(join(root, ".gitignore"), "gen/\n");
   const bad = (path: string, action: "change" | "create" = "create") => planProblems(root, { ...plan(), files: [{ path, action, reason: "" }] }).length;
   for (const path of ["../x.js", "/etc/x", "out/x.js", ".git/config", ".github/workflows/x.yml", ".software-factory/x", ".env", "src/orders.js", "./src/new.js", "gen/x.js"]) expect(bad(path), path).toBe(1);
@@ -165,7 +178,7 @@ test("bad plans are refused by code", () => {
   expect(bad("src/deep/new.js")).toBe(0);
 });
 test("Copilot can only read the project and change the planned files", () => {
-  symlinkSync("/etc", join(root, "out"));
+  symlinkSync(outside, join(root, "out"), "junction");
   const decide = gate(root, ["src/orders.js"], () => {});
   const ok = (request: Parameters<typeof decide>[0]) => decide(request).kind === "approve-once";
   expect(ok({ kind: "read", path: join(root, "src/refunds.js") })).toBe(true);

@@ -1,11 +1,14 @@
 import { loadConfig } from "../config/config.js";
 import { makeWorker, withCopilot } from "../runtime/copilot.js";
 import { scanProject } from "../scan/scan.js";
+import { Progress } from "../progress.js";
 import { pick, question } from "../terminal.js";
 import { accept, carryOn, checkStart, decide } from "./runner.js";
 import { lastRun, newRun, runFile, saveRun, type Run } from "./state.js";
 
-const log = (line: string) => console.log(line);
+const progress = new Progress();
+const log = (line: string) => progress.log(line);
+const ask = (text: string) => progress.whileWaiting(() => question(text));
 
 // After a stop with something to repair, the person decides who repairs it. Returns false to leave it for later.
 async function whoRepairs(run: Run): Promise<boolean> {
@@ -47,9 +50,12 @@ export async function startRun(root: string, task: string | undefined, goOn: boo
     log(`Copilot (${model}) reads the parts of your code that it needs, and does about 4 steps. Each step uses your Copilot plan.`);
   }
   let finished = false;
+  const interrupted = () => { progress.end(false, "interrupted"); log("The run is saved. Go on with: evsf run --continue"); process.exit(130); };
+  process.once("SIGINT", interrupted); // Ctrl+C
   try {
-    finished = await withCopilot((client) => carryOn(root, run, { worker: makeWorker(client, model, root, log), question, log }));
+    finished = await withCopilot((client) => carryOn(root, run, { worker: makeWorker(client, model, root, log, (what, detail) => progress.note(what, detail)), question: ask, log, progress }));
   } finally {
+    process.off("SIGINT", interrupted);
     if (!finished) { saveRun(root, run); process.exitCode = 1; log("The run is saved. Go on with: evsf run --continue"); }
   }
   if (run.end === "finished") {

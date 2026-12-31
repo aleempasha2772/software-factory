@@ -4,7 +4,8 @@ import { hideFromGit, outdated, previewWrite, removeOutdated, writeSafely } from
 import { BUSINESS_MAP, draftBusinessMap, planBusinessMap } from "./knowledge/business.js";
 import { draftDocs, planParts } from "./knowledge/draft.js";
 import { DOCS } from "./knowledge/prompts.js";
-import { makeAsk, withCopilot } from "./runtime/copilot.js";
+import { Progress } from "./progress.js";
+import { makeAsk, withCopilot, type Ask } from "./runtime/copilot.js";
 import { scanProject, type ScanResult } from "./scan/scan.js";
 import { stackAsMarkdown } from "./scan/stack.js";
 import { question } from "./terminal.js";
@@ -18,26 +19,42 @@ function savedModel(root: string): string {
   return model;
 }
 
-function planKnowledge(root: string, { files, map }: ScanResult, log: Log): void {
+function planKnowledge(root: string, { files, map }: ScanResult, log: Log): number {
   const parts = planParts(root, map, files);
   if (!parts.length) throw new Error("No code was found that the map can read.");
   const changed = parts.filter((p) => !p.saved);
   for (const p of changed.filter((x) => x.notShown)) log(`Does not fit, ${p.name}: ${p.notShown}`);
   log(`Copilot will be called up to ${changed.length + DOCS.length} times with ${savedModel(root)}. Parts of your code are sent to it.`);
+  return changed.length + DOCS.length;
+}
+
+// Shows a clock and counts the answers while Copilot works
+async function showing<T>(title: string, most: number, work: (watch: (ask: Ask) => Ask, line: Log) => Promise<T>): Promise<T> {
+  const progress = new Progress();
+  let answers = 0;
+  const count = () => progress.now(`${answers} of ${most > 1 ? "up to " : ""}${most} answers`);
+  const watch = (ask: Ask): Ask => async (prompt, schema) => { const answer = await ask(prompt, schema); answers++; count(); return answer; };
+  progress.begin(title);
+  count();
+  try {
+    const result = await work(watch, (line) => { const [what, ...rest] = line.trim().split(" "); if (/^(Reading|Writing)$/.test(what)) progress.note(what, rest.join(" ")); else progress.log(line); });
+    progress.end(true, `${answers} answers`);
+    return result;
+  } catch (error) { progress.end(false); throw error; }
 }
 
 // Copilot writes the documents. Returns false when the user says no.
 export async function setupKnowledge(root: string, log: Log, scan?: ScanResult): Promise<boolean> {
   const model = savedModel(root);
   const result = scan ?? await scanProject(root);
-  planKnowledge(root, result, log);
+  const most = planKnowledge(root, result, log);
   if ((await question("Continue? (y/n) ")).toLowerCase() !== "y") {
     log("Nothing was sent, and no documents were written.");
     return false;
   }
   const { files, stack, map } = result;
-  const written = await withCopilot((client) =>
-    draftDocs(root, loadConfig(root).app, files, stackAsMarkdown(stack), map, makeAsk(client, model), log));
+  const written = await showing("Copilot writes", most, (watch, line) => withCopilot((client) =>
+    draftDocs(root, loadConfig(root).app, files, stackAsMarkdown(stack), map, watch(makeAsk(client, model)), line)));
   for (const [path, outcome] of Object.entries(written)) show(log, outcome, path);
   return true;
 }
@@ -54,7 +71,7 @@ export async function setupOntology(root: string, log: Log): Promise<boolean> {
   }
   log(`Copilot will be called once with ${model}. It gets ${plan.subjects.length} words, rules and areas, and the names of ${plan.items.length} code items. No code is sent.`);
   if ((await question("Continue? (y/n) ")).toLowerCase() !== "y") { log("Nothing was sent."); return false; }
-  show(log, await withCopilot((client) => draftBusinessMap(root, plan, makeAsk(client, model))), BUSINESS_MAP);
+  show(log, await showing("Copilot links", 1, (watch) => withCopilot((client) => draftBusinessMap(root, plan, watch(makeAsk(client, model))))), BUSINESS_MAP);
   await scanProject(root); // puts the new links into the map
   return true;
 }

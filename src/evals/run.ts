@@ -29,7 +29,7 @@ export async function sandbox(): Promise<string> {
   return root;
 }
 
-const EMPTY: Plan = { status: "plan", answer: "", files: [], tests: [], risks: [], security: { needed: false, why: "" }, outOfScope: [], questions: [] };
+const EMPTY: Plan = { status: "plan", answer: "", files: [], tests: [], risks: [], security: { needed: false, why: "" }, outOfScope: [], usedBy: [], questions: [] };
 
 async function grade(root: string, task: EvalTask, worker: Worker, repaired: (why: string) => void): Promise<string | undefined> {
   const run = newRun(root, task.task, checkStart(root));

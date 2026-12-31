@@ -5,6 +5,7 @@ import { loadConfig } from "../config/config.js";
 import { hash } from "../generate/write.js";
 import { MEMORY } from "../generate/shared.js";
 import { loadMap } from "../kg/store.js";
+import type { Progress } from "../progress.js";
 import type { Worker } from "../runtime/copilot.js";
 import { changedFiles, currentCommit, diffOf } from "./changes.js";
 import { Memory, saveMemory } from "./memory.js";
@@ -24,12 +25,15 @@ export interface Tools {
   question: (text: string) => Promise<string>;
   log: (line: string) => void;
   runTests?: RunTests;
+  progress?: Progress;
   until?: Step; // evals stop before this step
 }
 
 // A check that failed. The run is saved and can go on later.
 class Stop extends Error {}
 const approval = (plan: Plan) => hash(JSON.stringify(plan));
+
+export const NO_EFFECT = "Nothing seems to use the code that this plan changes, so you may see no difference. Is that what you want?";
 
 // Each step does one thing and returns the next step. Only code decides if a check has passed.
 const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools) => Promise<Step>> = {
@@ -61,9 +65,12 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
     log(`\n${planAsText(plan)}\n`);
     log(commands.length ? `evsf will run these tests on your computer: ${commands.join(" ; ")}`
       : 'No test command was found, so nothing will prove that the change works. You can set one in .software-factory/config.json: "test": ["..."]');
+    // Known by its empty list, so this warning does not depend on Copilot remembering to give it
+    if (plan.usedBy?.length === 0) plan.questions = [NO_EFFECT, ...(plan.questions ?? []).slice(0, 3)];
     for (const open of plan.questions ?? []) {
       await askPerson(run, open, question);
     }
+    if (plan.usedBy?.length === 0) plan.usedBy = ["nothing, and the person knows it"];
     if (plan.questions?.length) plan.questions = []; // answered, so a second try does not ask again
     const answer = await question("Approve this plan? (y = yes, n = stop, or type what must change) ");
     if (/^(y|yes)$/i.test(answer)) { run.approved = approval(plan); return run.testsBefore ? "implement" : "first tests"; }
@@ -77,7 +84,7 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
   async "first tests"(root, run, tools) {
     const commands = testCommandsFor(root, run.plan!.files.map((f) => f.path));
     if (commands.length) {
-      const { passed, output } = (tools.runTests ?? realTests)(root, commands, runFile(root, run, "tests-before.txt"));
+      const { passed, output } = await (tools.runTests ?? realTests)(root, commands, runFile(root, run, "tests-before.txt"), (line) => tools.progress?.now(line));
       if (!passed) throw new Stop(`The tests fail before anything was changed. Fix that first, or set another command in .software-factory/config.json ("test": ["..."]).\n${output}`);
       run.leftovers = changedFiles(root);
     }
@@ -122,7 +129,7 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
   async tests(root, run, tools) {
     const commands = testCommandsFor(root, run.plan!.files.map((f) => f.path));
     if (!commands.length) { run.tests = "none"; return "review"; }
-    const { passed, output } = (tools.runTests ?? realTests)(root, commands, runFile(root, run, "tests-after.txt"));
+    const { passed, output } = await (tools.runTests ?? realTests)(root, commands, runFile(root, run, "tests-after.txt"), (line) => tools.progress?.now(line));
     if (!passed) return repair(run, "check files", `The tests fail:\n${output}`);
     run.tests = "passed";
     return "review";
@@ -194,6 +201,22 @@ export function checkStart(root: string): string {
   return base;
 }
 
+const ORDER = Object.keys(STEPS) as Step[];
+// A few words for the line of a finished step
+function resultOf(root: string, step: Step, run: Run): string {
+  switch (step) {
+    case "plan": return run.end ?? `${run.plan!.files.length} files to change`;
+    case "approve": return run.step === "plan" ? "you want a new plan" : "you said yes";
+    case "first tests": return testCommandsFor(root, run.plan!.files.map((f) => f.path)).length ? "passed" : "no tests found";
+    case "tests": return run.tests === "none" ? "no tests found" : "passed";
+    case "implement": return `${run.changed.length} files changed`;
+    case "check files": return "only planned files changed";
+    case "review": return run.step === "review" ? "looks again with your answer" : "nothing that must be fixed";
+    case "memory": return "saved";
+    default: return "";
+  }
+}
+
 // Carries out the run from its current step. Returns true when it reached the end.
 export async function carryOn(root: string, run: Run, tools: Tools): Promise<boolean> {
   const { log } = tools;
@@ -201,11 +224,14 @@ export async function carryOn(root: string, run: Run, tools: Tools): Promise<boo
   run.stopped = undefined;
   while (run.step !== "done" && run.step !== tools.until) {
     saveRun(root, run);
-    log(`\n== ${run.step}`);
     const now = run.step;
+    if (tools.progress) tools.progress.begin(now, ORDER.slice(ORDER.indexOf(now) + 1));
+    else log(`\n== ${now}`);
     try {
       run.step = await STEPS[now](root, run, tools);
+      tools.progress?.end(true, resultOf(root, now, run));
     } catch (error) {
+      tools.progress?.end(false);
       run.stopped = error instanceof Error ? error.message : String(error);
       saveRun(root, run);
       if (!(error instanceof Stop)) throw error;

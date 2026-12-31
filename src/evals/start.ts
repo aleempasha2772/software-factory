@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { DIR, loadConfig, saveConfig } from "../config/config.js";
 import { makeWorker, withCopilot } from "../runtime/copilot.js";
+import { Progress } from "../progress.js";
 import { question } from "../terminal.js";
 import { compare, runEval, type Results } from "./run.js";
 import { TASKS } from "./tasks.js";
@@ -28,12 +29,18 @@ export async function startEvals(root: string, options: { only?: string; list?: 
 
   const results: Results = {};
   const waiting = [...tasks];
+  const progress = new Progress();
+  progress.begin("evals");
+  const count = () => progress.now(`${Object.keys(results).length} of ${tasks.length} finished`);
+  count();
   await withCopilot((client) => Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let task = waiting.shift(); task; task = waiting.shift()) {
+      progress.note("start", task.name);
       const result = results[task.name] = await runEval(task, (sandbox) => makeWorker(client, model, sandbox, () => {}));
-      console.log(`${result.passed ? "pass" : "FAIL"}  ${task.name.padEnd(22)} ${String(result.seconds).padStart(3)}s  ${result.repaired ? "(after one repair) " : ""}${result.detail}`);
+      count();
+      progress.log(`${result.passed ? "pass" : "FAIL"}  ${task.name.padEnd(22)} ${String(result.seconds).padStart(3)}s  ${result.repaired ? "(after one repair) " : ""}${result.detail}`);
     }
-  })));
+  }))).finally(() => progress.end(Object.keys(results).length === tasks.length));
 
   const folder = join(root, DIR, "evals");
   const before = lastResults(folder, model);

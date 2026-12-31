@@ -80,7 +80,7 @@ const STEP_LIMIT = 10 * 60_000;
 const MAX_TURNS = 60; // Copilot can go round in circles, and every turn costs
 
 // Decides about every single file access of Copilot. Exported for the tests.
-export function gate(root: string, mayChange: string[], log: (line: string) => void) {
+export function gate(root: string, mayChange: string[], log: (line: string) => void, note: Note = () => {}) {
   return (request: { kind: string; path?: string; fileName?: string; fileEdits?: { path?: string }[] }) => {
     const refuse = (feedback: string) => ({ kind: "reject" as const, feedback });
     if (request.kind === "read") {
@@ -91,7 +91,7 @@ export function gate(root: string, mayChange: string[], log: (line: string) => v
     if (request.kind === "write") {
       const names = [request.fileName ?? "..", ...(request.fileEdits ?? []).flatMap((f) => (f.path ? [f.path] : []))];
       const paths = names.map((name) => insidePath(root, name));
-      if (paths.every((p) => p !== undefined && mayChange.includes(p))) { log(`  changes ${paths[0]}`); return { kind: "approve-once" as const }; }
+      if (paths.every((p) => p !== undefined && mayChange.includes(p))) { note("change", paths[0]!); return { kind: "approve-once" as const }; }
       log(`  refused to change ${names[0]}`);
       return refuse(mayChange.length ? "This file is not in the approved plan. Name it in otherFiles." : "Nothing can be changed in this step.");
     }
@@ -106,7 +106,18 @@ export function asksForSecrets(args: unknown): boolean {
     .some((value) => typeof value === "string" && isPrivate(value.replace(/[*{}]/g, "")));
 }
 
-export function makeWorker(client: CopilotClient, model: string, root: string, log: (line: string) => void): Worker {
+export type Note = (what: string, detail: string) => void;
+
+// "read src/a.js" for a tool call of Copilot, or nothing when it is not interesting
+export function describeCall(root: string, tool: string, args: unknown): [string, string] | undefined {
+  const value = (name: string) => { const v = (args as Record<string, unknown> | undefined)?.[name]; return typeof v === "string" ? v : ""; };
+  if (tool === "view") return ["read", insidePath(root, value("path") || "..") || value("path")];
+  if (["rg", "grep", "glob"].includes(tool)) return ["search", value("pattern")];
+  if (tool === "skill") return ["skill", value("skill")];
+  return undefined;
+}
+
+export function makeWorker(client: CopilotClient, model: string, root: string, log: (line: string) => void, note: Note = () => {}): Worker {
   return async (prompt, schema, access = []) => {
     if (access === "nothing") return makeAsk(client, model)(prompt, schema);
     const mayChange = access;
@@ -119,9 +130,13 @@ export function makeWorker(client: CopilotClient, model: string, root: string, l
         skills: { enabled: true, directories: [join(root, ".github/skills")] },
         // A search has no file name to approve, so a search for secret files is refused here
         hooks: { handlers: { onPreToolUse: ({ toolArgs }) => (asksForSecrets(toolArgs) ? { permissionDecision: "deny", permissionDecisionReason: "These files may hold secrets." } : undefined) } },
-        permissions: { onRequest: gate(root, mayChange, log) as never },
+        permissions: { onRequest: gate(root, mayChange, log, note) as never },
       });
       let said = "";
+      session.on("tool.execution_start", (event) => {
+        const call = describeCall(root, event.data.toolName, event.data.arguments);
+        if (call) note(...call);
+      });
       session.on("assistant.message", (event) => { said = event.data.content || said; });
       try {
         return await session.sendAndWait(prompt, schema, STEP_LIMIT);

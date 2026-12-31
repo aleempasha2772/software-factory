@@ -51,6 +51,7 @@ How to answer:
 - status "unclear": something important is missing, and the code and documents don't show it. "answer" is your questions, at most 3.
 - status "plan": "answer" is the approach in at most 5 sentences.
 - "files" lists every file to change or create, tests included, with the path from the top folder. Nothing outside this list can be changed later, so check that it is complete: search for every place that uses what you change.
+- "usedBy": the places that use what you change, with file and line, so that the change has an effect. Search for them, also inside the same file: a function, style, setting or constant can be defined and never used. For code that is new, or that people or other systems use directly (a command, a page, an API, a setting that a tool reads, a document, a test), write that instead. Empty when nothing uses it.
 - "questions": decisions that only the developer can make and that change the work, for example if a certain value may be logged. At most 3, each one short and answerable in one line. evsf asks them before the approval. Don't hide a question in "risks" or "security". What the task already says clearly is decided: name the risk, but don't ask. Usually this list is empty.
 - Each file has the action "change" or "create". A file can't be deleted or moved in a run. If that is needed, say it in "risks".`;
 }
