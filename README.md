@@ -1,4 +1,4 @@
-# evsf
+# evsf: a software factory for existing code
 
 **Safe Copilot changes in existing code.** evsf learns how your project works and which business rules it has. You approve every file that Copilot may touch.
 
@@ -21,7 +21,7 @@
 ## Install
 
 ```
-npm install -g @your-scope/software-factory
+npm install -g evsf
 ```
 
 ## Start
