@@ -13,10 +13,10 @@ import { implementPrompt, memoryPrompt, planPrompt, reviewPrompt } from "./promp
 import { runFile, saveRun, type Run, type Step } from "./state.js";
 import { runTests as realTests, testCommandsFor, type RunTests } from "./tests.js";
 
-const Work = z.object({ summary: z.string(), notDone: z.array(z.string()), otherFiles: z.array(z.object({ path: z.string(), why: z.string() })) });
+const Work = z.object({ summary: z.string(), question: z.string(), notDone: z.array(z.string()), otherFiles: z.array(z.object({ path: z.string(), why: z.string() })) });
 export const Review = z.object({
   summary: z.string(),
-  problems: z.array(z.object({ level: z.enum(["must fix", "should fix"]), file: z.string(), line: z.number(), text: z.string() })),
+  problems: z.array(z.object({ level: z.enum(["must fix", "should fix", "ask developer"]), file: z.string(), line: z.number(), text: z.string() })),
 });
 
 export interface Tools {
@@ -62,9 +62,7 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
     log(commands.length ? `evsf will run these tests on your computer: ${commands.join(" ; ")}`
       : 'No test command was found, so nothing will prove that the change works. You can set one in .software-factory/config.json: "test": ["..."]');
     for (const open of plan.questions ?? []) {
-      const said = await question(`Copilot asks: ${open}\nYour answer: `);
-      if (!said) throw new Stop("A question has no answer yet. Nothing was changed.");
-      decide(run, `${open} Answer: ${said}`);
+      await askPerson(run, open, question);
     }
     if (plan.questions?.length) plan.questions = []; // answered, so a second try does not ask again
     const answer = await question("Approve this plan? (y = yes, n = stop, or type what must change) ");
@@ -87,11 +85,11 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
     return "implement";
   },
 
-  async implement(root, run, { worker, log }) {
+  async implement(root, run, { worker, log, question }) {
     if (run.approved !== approval(run.plan!)) throw new Stop("This plan has no approval."); // never edit without a yes to exactly this plan
     const work = await worker(implementPrompt(root, loadConfig(root).app, run, loadMap(root)), Work, run.plan!.files.map((f) => f.path));
     run.summary = work.summary;
-    run.fix = undefined;
+    run.fix = run.missing = undefined;
     log(work.summary);
     run.changed = changedFiles(root).filter((p) => !run.leftovers.includes(p));
     if (work.otherFiles.length) {
@@ -100,7 +98,11 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
       run.notes.push(`The first plan missed files: ${work.otherFiles.map((f) => f.path).join(", ")}`);
       throw new Stop(`The plan is not complete: ${run.fix}. Continue to get a new plan.`);
     }
-    if (work.notDone.length) return repair(run, "check files", `Not done yet:\n${work.notDone.map((n) => `- ${n}`).join("\n")}`);
+    if (work.question.trim()) {
+      await askPerson(run, work.question, question);
+      return "implement"; // now with the answer
+    }
+    run.notDone = work.notDone; // only a remark for the reviewer: Git, the tests and the review decide
     return "check files";
   },
 
@@ -109,8 +111,11 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
     const planned = run.plan!.files.map((f) => f.path);
     const extra = run.changed.filter((p) => !planned.includes(p));
     if (extra.length) throw new Stop(`These files are not in the plan, but they were changed:\n${extra.map((p) => `- ${p}`).join("\n")}\nLook at them and undo them, then continue.`);
-    const missing = planned.filter((p) => !run.changed.includes(p));
-    if (missing.length) return repair(run, "check files", `The plan names these files, but they were not changed: ${missing.join(", ")}`);
+    const missing = planned.filter((p) => !run.changed.includes(p) && !run.unchanged?.includes(p));
+    if (missing.length) {
+      run.missing = missing;
+      return repair(run, "check files", `The plan names these files, but they were not changed: ${missing.join(", ")}`, true);
+    }
     return "tests";
   },
 
@@ -123,7 +128,7 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
     return "review";
   },
 
-  async review(root, run, { worker, log }) {
+  async review(root, run, { worker, log, question }) {
     const reviewed = currentState(root, run);
     const result = await worker(reviewPrompt(root, loadConfig(root).app, run, loadMap(root), diffOf(root, run.changed)), Review);
     if (currentState(root, run) !== reviewed) { run.step = "check files"; throw new Stop("The files changed during the review. Continue to check them again."); }
@@ -131,7 +136,10 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
     log(result.summary);
     for (const p of result.problems) log(`  ${p.level}: ${p.file}:${p.line} ${p.text}`);
     const must = result.problems.filter((p) => p.level === "must fix");
-    if (must.length) return repair(run, "check files", `The reviewer found:\n${must.map((p) => `- ${p.file}:${p.line} ${p.text}`).join("\n")}`);
+    const open = result.problems.filter((p) => p.level === "ask developer");
+    for (const p of open) await askPerson(run, `${p.file}:${p.line} ${p.text}`, question);
+    if (open.length && !must.length) return "review"; // the reviewer looks again, with the answers
+    if (must.length) return repair(run, "check files", `The reviewer found:\n${must.map((p) => `- ${p.file}:${p.line} ${p.text}`).join("\n")}`, true);
     return "memory";
   },
 
@@ -153,8 +161,25 @@ export function decide(run: Run, decision: string): void {
   run.notes.push(`The user decided: ${decision}`);
 }
 
+const MAX_QUESTIONS = 6; // for one run, so that it can't ask forever
+async function askPerson(run: Run, open: string, question: Tools["question"]): Promise<void> {
+  if ((run.answers?.length ?? 0) >= MAX_QUESTIONS) throw new Stop(`Copilot keeps asking. Its last question: ${open}`);
+  const said = await question(`Copilot asks: ${open}\nYour answer: `);
+  if (!said) throw new Stop(`This question has no answer yet: ${open}`);
+  decide(run, `${open} Answer: ${said}`);
+}
+
+// The person keeps the code as it is. The checks still run, but this point is settled.
+export function accept(run: Run): void {
+  decide(run, `The developer saw this and keeps the code as it is: ${run.fix}`);
+  run.unchanged = [...(run.unchanged ?? []), ...(run.missing ?? [])];
+  run.fix = run.missing = run.canAccept = undefined;
+  run.step = "check files";
+}
+
 // Stops the run with something to repair. `next` is where it goes on when the person repaired it.
-function repair(run: Run, next: Step, problem: string): never {
+function repair(run: Run, next: Step, problem: string, canAccept = false): never {
+  run.canAccept = canAccept;
   run.step = next;
   run.fix = problem;
   run.notes.push(problem.slice(0, 600));

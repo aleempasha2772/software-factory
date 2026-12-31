@@ -5,7 +5,7 @@ import { slugOf } from "../generate/areas.js";
 import type { Plan } from "./plan.js";
 
 export type Step = "plan" | "approve" | "first tests" | "implement" | "check files" | "tests" | "review" | "memory" | "done";
-export interface Problem { level: "must fix" | "should fix"; file: string; line: number; text: string }
+export interface Problem { level: "must fix" | "should fix" | "ask developer"; file: string; line: number; text: string }
 export interface Run {
   id: string; task: string; base: string; step: Step;
   plan?: Plan;
@@ -17,6 +17,10 @@ export interface Run {
   problems: Problem[];
   summary?: string;
   fix?: string;            // what the implementer has to repair
+  canAccept?: boolean;     // the person may keep the code as it is, which is never possible for failing tests
+  notDone?: string[];      // what the implementer says is open
+  missing?: string[];      // planned files that were not changed
+  unchanged?: string[];    // planned files that the person accepted without a change
   answers?: string[];      // decisions of the person, they count for every later step
   notes: string[];         // corrections and stops, for the memory
   memory?: string;

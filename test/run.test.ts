@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { sandbox } from "../src/evals/run.js";
 import { changedFiles, diffOf } from "../src/run/changes.js";
 import { planProblems, type Plan } from "../src/run/plan.js";
-import { carryOn, checkStart } from "../src/run/runner.js";
+import { accept, carryOn, checkStart } from "../src/run/runner.js";
 import { lastRun, newRun, type Run } from "../src/run/state.js";
 import { asksForSecrets, gate, type Worker } from "../src/runtime/copilot.js";
 import { scanProject } from "../src/scan/scan.js";
@@ -14,7 +14,7 @@ let root: string, run: Run, lines: string[];
 const plan = (...paths: string[]): Plan => ({
   status: "plan", answer: "do it", files: paths.map((path) => ({ path, action: "change", reason: "r" })), tests: [], risks: [], security: { needed: false, why: "" }, outOfScope: [], questions: [] });
 const add = (path: string, text = "\n// more\n") => writeFileSync(join(root, path), (existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8") : "") + text);
-const DONE = { summary: "did it", notDone: [], otherFiles: [] };
+const DONE = { summary: "did it", question: "", notDone: [], otherFiles: [] };
 const FINE = { summary: "good", problems: [] };
 const MEMORY = { title: "More orders", done: "d", why: "w", learned: ["l"], open: [], helps: "for orders", wrong: [] };
 
@@ -70,6 +70,35 @@ test("a question is asked before the approval, and the answer reaches every late
   const asked = { ...plan("src/orders.js"), questions: ["May the customer id be logged?"] };
   expect(await go(worker({ plan: [asked], implement: [change()], review: [FINE], memory: [MEMORY] }, seen), ["yes, it is a random id", "y"])).toBe(true);
   for (const prompt of seen.slice(1)) expect(prompt).toContain("May the customer id be logged? Answer: yes, it is a random id");
+});
+test("a question from the implementer or the reviewer is asked at once, and the work goes on", async () => {
+  const seen: string[] = [];
+  const w = worker({ plan: [plan("src/orders.js")], implement: [{ ...DONE, question: "May it be logged?" }, change()], review: [{ summary: "s", problems: [{ level: "ask developer", file: "src/orders.js", line: 2, text: "Is the log wanted?" }] }, FINE], memory: [MEMORY] }, seen);
+  expect(await go(w, ["y", "yes, log it", "yes, wanted"])).toBe(true);
+  expect(seen[2]).toContain("Answer: yes, log it");
+  expect(seen[4]).toContain("Is the log wanted? Answer: yes, wanted");
+});
+test("what the implementer calls open goes to the reviewer and does not stop the run", async () => {
+  const seen: string[] = [];
+  const w = worker({ plan: [plan("src/orders.js")], implement: [() => { add("src/orders.js"); return { ...DONE, notDone: ["The memory was not saved"] }; }], review: [FINE], memory: [MEMORY] }, seen);
+  expect(await go(w)).toBe(true);
+  expect(seen[2]).toContain("- The memory was not saved");
+});
+test("the person can keep the code as it is, but never with failing tests", async () => {
+  const bad = { summary: "s", problems: [{ level: "must fix", file: "src/orders.js", line: 1, text: "logs an id" }] };
+  const seen: string[] = [];
+  const w = worker({ plan: [plan("src/orders.js", "src/report.js")], implement: [change()], review: [bad, FINE], memory: [MEMORY] }, seen);
+  expect(await go(w)).toBe(false); // report.js was not changed
+  expect(run.canAccept).toBe(true);
+  accept(run);
+  expect(await go(w)).toBe(false); // the reviewer is not happy
+  accept(run);
+  expect(await go(w)).toBe(true);
+  expect(seen[3]).toContain("keeps the code as it is: The reviewer found");
+  execFileSync("git", ["checkout", "-q", "."], { cwd: root });
+  run = newRun(root, "z", run.base);
+  expect(await go(worker({ plan: [plan("src/orders.js")], implement: [change("src/orders.js", "\nthrow new Error('x');\n")], review: [], memory: [] }))).toBe(false);
+  expect(run.canAccept).toBe(false);
 });
 test("a question without an answer changes nothing", async () => {
   expect(await go(worker({ plan: [{ ...plan("src/orders.js"), questions: ["Log it?"] }], implement: [change()], review: [], memory: [] }), [""])).toBe(false);

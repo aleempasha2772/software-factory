@@ -67,7 +67,8 @@ ${skill(root, app, "implement")}
 
 How to answer:
 - "summary": what you changed, in at most 5 sentences. Leave out the tests that must still run.
-- "notDone": every part of the plan that you did not do, and why. Empty when all is done. Tests that were not run don't belong here: evsf runs them next.
+- "question": only when a part can't be done without a decision of the developer. Ask it in one short line that can be answered in one line. Do the other parts anyway. Otherwise an empty text. What the task, the plan or a decision says clearly is decided, so don't ask about it.
+- "notDone": every other part of the plan that you did not do, and why. Empty when all is done. Tests that were not run don't belong here: evsf runs them next.
 - "otherFiles": files outside the plan that must change too, or the work stays broken. Empty when there are none.`;
 }
 
@@ -81,7 +82,9 @@ ${plan(run)}
 ${rules(map, run)}<output of git status --short>
 ${run.changed.join("\n")}
 </output of git status --short>
-<diff>
+${run.notDone?.length ? `The implementer says that these points are open. Judge yourself if the plan needs them. evsf saves the memory later:
+${run.notDone.map((n) => `- ${n}`).join("\n")}
+` : ""}<diff>
 ${diff}
 </diff>
 
@@ -91,6 +94,7 @@ ${run.plan!.security.needed ? skill(root, app, "security-check") : ""}
 How to answer:
 - "problems": one entry for each real problem, with file and line. Prove each one from the code.
   - level "must fix": wrong behavior, a part of the plan or the task that is missing, a broken business rule, a security hole, a secret in the code, or a test that was weakened.
+  - level "ask developer": the task or the plan clearly asks for this, but a project rule or the security check speaks against it. For example, the task says to log a value that may be personal data. This is a decision, not a mistake, so never call it "must fix". Write "text" as one short question. Leave it out when a decision of the developer already answers it.
   - level "should fix": worth doing, but the change is correct without it. A missing extra test belongs here.
 - "[removed]" in the diff is a value that evsf hid from you, because it looks like a secret. A real secret that is written into the code is a "must fix". Test data is not.
 - No problems: an empty list. Don't invent one.
