@@ -61,6 +61,12 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
     log(`\n${planAsText(plan)}\n`);
     log(commands.length ? `evsf will run these tests on your computer: ${commands.join(" ; ")}`
       : 'No test command was found, so nothing will prove that the change works. You can set one in .software-factory/config.json: "test": ["..."]');
+    for (const open of plan.questions ?? []) {
+      const said = await question(`Copilot asks: ${open}\nYour answer: `);
+      if (!said) throw new Stop("A question has no answer yet. Nothing was changed.");
+      decide(run, `${open} Answer: ${said}`);
+    }
+    if (plan.questions?.length) plan.questions = []; // answered, so a second try does not ask again
     const answer = await question("Approve this plan? (y = yes, n = stop, or type what must change) ");
     if (/^(y|yes)$/i.test(answer)) { run.approved = approval(plan); return run.testsBefore ? "implement" : "first tests"; }
     if (!answer || /^(n|no)$/i.test(answer)) throw new Stop("The plan was not approved. Nothing was changed.");
@@ -140,6 +146,12 @@ const STEPS: Record<Exclude<Step, "done">, (root: string, run: Run, tools: Tools
 };
 
 const currentState = (root: string, run: Run) => hash(changedFiles(root).join("\n") + diffOf(root, run.changed));
+
+// Something that the person decided. Every later step gets it, and it goes into the memory.
+export function decide(run: Run, decision: string): void {
+  run.answers = [...(run.answers ?? []), decision];
+  run.notes.push(`The user decided: ${decision}`);
+}
 
 // Stops the run with something to repair. `next` is where it goes on when the person repaired it.
 function repair(run: Run, next: Step, problem: string): never {

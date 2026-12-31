@@ -12,6 +12,7 @@ export const Plan = z.object({
   risks: z.array(z.string()),
   security: z.object({ needed: z.boolean(), why: z.string() }),
   outOfScope: z.array(z.string()),
+  questions: z.array(z.string()), // decisions that only the person can make; evsf asks them before the approval
 });
 export type Plan = z.infer<typeof Plan>;
 

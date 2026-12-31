@@ -12,7 +12,7 @@ import { scanProject } from "../src/scan/scan.js";
 
 let root: string, run: Run, lines: string[];
 const plan = (...paths: string[]): Plan => ({
-  status: "plan", answer: "do it", files: paths.map((path) => ({ path, action: "change", reason: "r" })), tests: [], risks: [], security: { needed: false, why: "" }, outOfScope: [] });
+  status: "plan", answer: "do it", files: paths.map((path) => ({ path, action: "change", reason: "r" })), tests: [], risks: [], security: { needed: false, why: "" }, outOfScope: [], questions: [] });
 const add = (path: string, text = "\n// more\n") => writeFileSync(join(root, path), (existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8") : "") + text);
 const DONE = { summary: "did it", notDone: [], otherFiles: [] };
 const FINE = { summary: "good", problems: [] };
@@ -64,6 +64,17 @@ test("a correction leads to a new plan", async () => {
   await go(worker({ plan: [plan("src/orders.js"), plan("src/refunds.js")], implement: [change("src/refunds.js")], review: [FINE], memory: [MEMORY] }, seen), ["use refunds", "y"]);
   expect(seen[1]).toContain("use refunds");
   expect(run.end).toBe("finished");
+});
+test("a question is asked before the approval, and the answer reaches every later step", async () => {
+  const seen: string[] = [];
+  const asked = { ...plan("src/orders.js"), questions: ["May the customer id be logged?"] };
+  expect(await go(worker({ plan: [asked], implement: [change()], review: [FINE], memory: [MEMORY] }, seen), ["yes, it is a random id", "y"])).toBe(true);
+  for (const prompt of seen.slice(1)) expect(prompt).toContain("May the customer id be logged? Answer: yes, it is a random id");
+});
+test("a question without an answer changes nothing", async () => {
+  expect(await go(worker({ plan: [{ ...plan("src/orders.js"), questions: ["Log it?"] }], implement: [change()], review: [], memory: [] }), [""])).toBe(false);
+  expect(run.step).toBe("approve");
+  expect(changedFiles(root)).toEqual([]);
 });
 test("a file outside the plan stops the run", async () => {
   const w = worker({ plan: [plan("src/orders.js")], implement: [() => { add("src/orders.js"); add("src/new.js"); return DONE; }], review: [FINE], memory: [MEMORY] });

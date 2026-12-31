@@ -17,6 +17,7 @@ export interface Run {
   problems: Problem[];
   summary?: string;
   fix?: string;            // what the implementer has to repair
+  answers?: string[];      // decisions of the person, they count for every later step
   notes: string[];         // corrections and stops, for the memory
   memory?: string;
   stopped?: string;

@@ -2,7 +2,7 @@ import { loadConfig } from "../config/config.js";
 import { makeWorker, withCopilot } from "../runtime/copilot.js";
 import { scanProject } from "../scan/scan.js";
 import { pick, question } from "../terminal.js";
-import { carryOn, checkStart } from "./runner.js";
+import { carryOn, checkStart, decide } from "./runner.js";
 import { lastRun, newRun, runFile, saveRun, type Run } from "./state.js";
 
 const log = (line: string) => console.log(line);
@@ -11,8 +11,9 @@ const log = (line: string) => console.log(line);
 async function whoRepairs(run: Run): Promise<boolean> {
   if (!run.fix || run.step === "plan") return true;
   log(`Last problem:\n${run.fix}\n`);
-  let choice;
-  while (!(choice = pick(["copilot", "me", "later"], await question("1 = let Copilot repair it, 2 = I repaired it, check again, 3 = later: ")))) log("Type 1, 2 or 3.");
+  const answer = await question("1 = let Copilot repair it, 2 = I repaired it, check again, 3 = later, or type an answer for Copilot: ");
+  const choice = pick(["copilot", "me", "later"], answer) ?? (/^\d*$/.test(answer) ? "later" : "copilot");
+  if (choice === "copilot" && !/^\d+$/.test(answer)) decide(run, answer);
   if (choice === "copilot") run.step = "implement";
   if (choice === "me") run.fix = undefined;
   return choice !== "later";
