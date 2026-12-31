@@ -61,7 +61,7 @@ program.command("who-uses <name>").description("Show what uses a class or file")
   for (const l of links) console.log(`${l.from}  ${l.kind}  ${l.to}  [${l.status}]  ${l.path}:${l.line}`);
 });
 
-const setup = program.command("setup").description("Create the documents, skills and agents for this project")
+const setup = program.command("setup").description("Create the documents, skills, agents and instructions for this project")
   .option("--dry-run", "show what would happen, without writing or sending anything")
   .action((options: { dryRun?: boolean }) =>
     options.dryRun ? previewSetup(projectRoot(), console.log) : setupAll(projectRoot(), console.log));
@@ -71,6 +71,7 @@ setup.command("knowledge").description("Only the documents. Sends parts of your 
 });
 setup.command("skills").description("Only the skills. Uses no AI").action(() => setupFiles(projectRoot(), ["skills"], console.log));
 setup.command("agents").description("Only the agents. Uses no AI").action(() => setupFiles(projectRoot(), ["agents"], console.log));
+setup.command("instructions").description("Only the instructions. Uses no AI").action(() => setupFiles(projectRoot(), ["instructions"], console.log));
 
 program.command("confirm").description("Check the drafts one by one and accept them").action(async () => {
   const root = projectRoot();
@@ -82,6 +83,11 @@ program.command("confirm").description("Check the drafts one by one and accept t
     const answer = await question("Is it correct now? (y = confirm, n = later) ");
     if (answer.toLowerCase() !== "y") { console.log("Left as a draft."); continue; }
     console.log(confirmFile(root, path) ?? "Confirmed.");
+  }
+  // Skills and instructions are made from these documents, so they get your corrections too
+  if (drafts(root).length < waiting.length) {
+    console.log("\nUpdating the skills and instructions...");
+    await setupFiles(root, ["skills", "instructions"], (line) => { if (!line.startsWith("unchanged")) console.log(line); });
   }
   const left = drafts(root).length;
   console.log(left ? `\n${left} still to check. Run evsf confirm again.` : "\nAll documents are confirmed.");

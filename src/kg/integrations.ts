@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DIR } from "../config/config.js";
 import type { CodeMap, Item } from "./types.js";
@@ -58,29 +58,7 @@ export function integrationsAsMarkdown(map: CodeMap, stack: string[]): string {
   return lines.join("\n") + "\n";
 }
 
-const TEAM_NOTES = `# Team notes
-
-> Written by the team. evsf creates this file once and never changes it.
-> Agents read it. Write one short line for each point, and delete what is no longer true.
-
-## Systems that call us
-
-- (example) The mobile app calls GET /orders
-
-## Systems we call that the scan did not find
-
-## Past decisions
-
-- (example) 2026-01-15: we kept the old login page, because one customer still needs it
-
-## Our own security rules
-
-## Things that often go wrong
-`;
-
 export function saveIntegrations(root: string, map: CodeMap, stack: string[]): void {
   mkdirSync(join(root, DIR), { recursive: true });
   writeFileSync(join(root, DIR, "integrations.md"), integrationsAsMarkdown(map, stack));
-  const notes = join(root, DIR, "team-notes.md");
-  if (!existsSync(notes)) writeFileSync(notes, TEAM_NOTES);
 }

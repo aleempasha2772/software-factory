@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DIR } from "../config/config.js";
 import { git } from "../scan/files.js";
@@ -55,6 +55,25 @@ export function writeSafely(root: string, path: string, text: string, status: St
   manifest[path] = { hash: hash(text), status, input };
   saveManifest(root, manifest);
   return result;
+}
+
+// Files that an earlier version made and that are no longer needed. A file that a person changed is never in this list.
+export function outdated(root: string, folder: string, current: string[]): string[] {
+  return Object.entries(loadManifest(root)).filter(([path, entry]) => {
+    if (entry.status !== "ready" || !path.startsWith(folder) || current.includes(path)) return false;
+    const file = join(root, path);
+    return existsSync(file) && hash(readFileSync(file, "utf8")) === entry.hash;
+  }).map(([path]) => path);
+}
+export function removeOutdated(root: string, paths: string[]): void {
+  const manifest = loadManifest(root);
+  for (const path of paths) {
+    const file = join(root, path);
+    rmSync(file);
+    if (path.endsWith("/SKILL.md") && !readdirSync(dirname(file)).length) rmdirSync(dirname(file));
+    delete manifest[path];
+  }
+  saveManifest(root, manifest);
 }
 
 // Hides the factory from Git on this computer only. The project's own .gitignore is not touched.

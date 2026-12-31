@@ -7,7 +7,7 @@ export interface Config { app: string; model?: string; exclude: string[] }
 export function loadConfig(root: string): Config {
   const file = join(root, DIR, "config.json");
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
-  const app = basename(root).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
+  const app = basename(root).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32).replace(/^-|-$/g, "") || "app";
   return { app, exclude: [] };
 }
 

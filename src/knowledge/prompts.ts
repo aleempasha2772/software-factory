@@ -45,7 +45,12 @@ export const DOCS: Doc[] = [
   { file: "glossary.md", title: "Glossary", from: "notes",
     job: 'List the business words used here and what they mean, never technical words. One section called Words, one statement for each word, at most 25. Write each one as "Word: meaning".' },
   { file: "coding-standards.md", title: "Coding standards", from: "samples",
-    job: "Describe the coding patterns that this code already follows. Make one section for each language, with at most 8 statements, and cover structure, naming, error handling and tests. Leave out what every project in that language does." },
+    job: "Describe the coding patterns that this code already follows. Make one section for each name in the line that starts with 'Languages:', with exactly that name as the heading and at most 8 statements, and cover structure, naming, error handling and tests. Leave out what every project in that language does." },
+  { file: "change-areas.md", title: "Change areas", from: "notes",
+    note: "Areas where a small change can break something in another place. Each one gets its own skill and instruction.",
+    job: `Find 2 to 5 areas of this project where a small change easily breaks something in another place. Good areas are things that many places share or must agree on, for example: settings that switch behavior on or off, lists of codes or statuses, shared record layouts, tables used by several parts, or rules that are checked in more than one place. Choose only areas that this project really has, not whole layers such as "controllers".
+Make one section for each area. The heading is the name of the area in 1 to 3 words.
+In each section, write 2 to 4 statements that start with "Rule: " (what must stay true) and 2 to 5 that start with "Check: " (which place to look at when this changes, and why).` },
   { file: "security.md", title: "Security", from: "security",
     note: "This describes what the code does today, not what is right. The skill security-check has the rules.",
     job: "Describe how this application protects itself today, for a security reviewer. Sections: Login, Access rights, Input checks, Secrets, Private data, Encryption, Settings and libraries. At most 6 statements in each section. Name the class, function or library that does the work. Leave out a section when the material shows nothing for it. Never repeat a secret." },

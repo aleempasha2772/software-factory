@@ -1,7 +1,6 @@
 import { loadConfig } from "./config/config.js";
-import { agentFiles, skillFiles, type Kind } from "./generate/templates.js";
-import { findTestCommands } from "./generate/test-commands.js";
-import { hideFromGit, previewWrite, writeSafely } from "./generate/write.js";
+import { KINDS, templateFiles, type Kind } from "./generate/templates.js";
+import { hideFromGit, outdated, previewWrite, removeOutdated, writeSafely } from "./generate/write.js";
 import { draftDocs, planParts } from "./knowledge/draft.js";
 import { DOCS } from "./knowledge/prompts.js";
 import { makeAsk, withCopilot } from "./runtime/copilot.js";
@@ -42,18 +41,16 @@ export async function setupKnowledge(root: string, log: Log, scan?: ScanResult):
   return true;
 }
 
-function templates(root: string, kinds: Kind[], files: string[]): [path: string, text: string][] {
-  const { app } = loadConfig(root);
-  return Object.entries({
-    ...(kinds.includes("skills") ? skillFiles(app, findTestCommands(root, files)) : {}),
-    ...(kinds.includes("agents") ? agentFiles(app) : {}),
-  });
-}
+const oldFiles = (root: string, kinds: Kind[], paths: string[]) => kinds.flatMap((kind) => outdated(root, `.github/${kind}/`, paths));
 
-// Skills and agents come from templates, so nothing is sent anywhere.
+// Skills, agents and instructions come from templates and your documents, so nothing is sent anywhere.
 export async function setupFiles(root: string, kinds: Kind[], log: Log, scan?: ScanResult): Promise<void> {
   const { files } = scan ?? await scanProject(root);
-  for (const [path, text] of templates(root, kinds, files)) show(log, writeSafely(root, path, text, "ready"), path);
+  const wanted = templateFiles(root, loadConfig(root).app, kinds, files);
+  for (const [path, text] of Object.entries(wanted)) show(log, writeSafely(root, path, text, "ready"), path);
+  const old = oldFiles(root, kinds, Object.keys(wanted));
+  removeOutdated(root, old);
+  for (const path of old) show(log, "removed, not used now", path);
   hideFromGit(root);
 }
 
@@ -61,14 +58,16 @@ export async function setupAll(root: string, log: Log): Promise<void> {
   savedModel(root);
   const scan = await scanProject(root);
   const wrote = await setupKnowledge(root, log, scan);
-  await setupFiles(root, ["skills", "agents"], log, scan);
-  log(wrote ? "Next: evsf confirm" : "Skills and agents are ready. For the documents, run: evsf setup knowledge");
+  await setupFiles(root, KINDS, log, scan);
+  log(wrote ? "Next: evsf confirm" : "Skills, agents and instructions are ready. For the documents, run: evsf setup knowledge");
 }
 
 // Shows what setup would do. Writes nothing and calls nobody.
 export async function previewSetup(root: string, log: Log): Promise<void> {
   const scan = await scanProject(root, false);
   planKnowledge(root, scan, log);
-  for (const [path, text] of templates(root, ["skills", "agents"], scan.files)) show(log, `would be: ${previewWrite(root, path, text)}`, path);
+  const wanted = templateFiles(root, loadConfig(root).app, KINDS, scan.files);
+  for (const [path, text] of Object.entries(wanted)) show(log, `would be: ${previewWrite(root, path, text)}`, path);
+  for (const path of oldFiles(root, KINDS, Object.keys(wanted))) show(log, "would be: removed", path);
   log("Nothing was written or sent.");
 }

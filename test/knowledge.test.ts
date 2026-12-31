@@ -41,8 +41,8 @@ async function run(ask: Ask) {
 test("the documents are created, checked and hidden from Git", async () => {
   const { ask, prompts } = fakeCopilot();
   const results = await run(ask);
-  expect(Object.values(results)).toEqual(Array(5).fill("created"));
-  expect(prompts).toHaveLength(2 + 5); // 2 modules, 5 documents
+  expect(Object.values(results)).toEqual(Array(6).fill("created"));
+  expect(prompts).toHaveLength(2 + 6); // 2 modules, 6 documents
   const doc = text(".software-factory/architecture.md");
   expect(doc).toMatch(/Status: DRAFT/);
   expect(doc).toMatch(/- A true statement\. \(`\w/);

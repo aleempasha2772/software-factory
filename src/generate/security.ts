@@ -27,7 +27,7 @@ Open only what you need, by the exact path (these files are hidden from Git, so 
 \`security.md\` describes what the code does, not what is right. When it is weaker than the list below, the list wins, and that is a finding.
 
 ## 2. Follow the input
-For each changed or named file, find where outside input enters (request, file, message, setting) and follow it to where it is used. Use the skill trace-code to see who calls the code.
+For each changed or named file, find where outside input enters (request, file, message, setting) and follow it to where it is used. Use the skill {app}-change-impact to see who calls the code.
 
 ## 3. Check each area that applies
 | Area | What must be true |

@@ -114,5 +114,5 @@ export function samples(root: string, map: CodeMap, files: string[]): string {
   const picked = main.flatMap(([language, paths]) => [
     ...paths.slice(0, 3), ...files.filter((f) => languageOf(f) === language && isTest(f)).slice(0, 2)]);
   const each = Math.min(MAX_FILE, Math.floor(MAX_SAMPLES / Math.max(picked.length, 1)));
-  return picked.map((p) => block(root, p, each).text).join("");
+  return `Languages: ${main.map(([language]) => language).join(", ")}\n\n${picked.map((p) => block(root, p, each).text).join("")}`;
 }
