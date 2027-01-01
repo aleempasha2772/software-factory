@@ -31,7 +31,7 @@
         "vite": "^8.4.6",
         "vitest": "^5.1.2"
     },
-    "description": "Safe Copilot changes in existing code: evsf learns your business rules, and you approve every file that Copilot may touch.",
+    "description": "Safe Copilot changes in existing code: evsf learns your business rules, and you approve every file that Copilot may change.",
     "keywords": [
         "copilot",
         "ai-agents",
