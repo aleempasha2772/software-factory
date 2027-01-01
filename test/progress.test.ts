@@ -57,7 +57,7 @@ test("a file gets plain lines", () => {
 test("the actions of Copilot get simple names", () => {
   const root = mkdtempSync(join(tmpdir(), "evsf-"));
   expect(describeCall(root, "view", { path: join(root, "src/a.js") })).toEqual(["read", "src/a.js"]);
-  expect(describeCall(root, "rg", { pattern: "total" })).toEqual(["search", "total"]);
+  expect(describeCall(root, "search_text", { pattern: "total" })).toEqual(["search", "total"]);
   expect(describeCall(root, "apply_patch", "x")).toBeUndefined();
 });
 test("the last line of the tests is shown while they run", async () => {

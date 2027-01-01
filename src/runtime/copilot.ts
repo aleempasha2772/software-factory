@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+import { CopilotClient, defineTool, RuntimeConnection } from "@microsoft/copilot-sdk";
 import { z } from "zod";
 import { insidePath } from "../run/plan.js";
 import { isPrivate } from "../scan/files.js";
+import { searchFiles } from "../scan/search.js";
 
 // Starts Copilot, checks the sign-in, runs the work, and always stops Copilot again.
 export async function withCopilot<T>(work: (client: CopilotClient) => Promise<T>): Promise<T> {
@@ -74,7 +75,8 @@ export function makeAsk(client: CopilotClient, model: string): Ask {
 // Does one step of a run. Without `access`, it can read the project. With a list of files, it can change only those. With "nothing", it only answers.
 export type Worker = <T>(prompt: string, schema: z.ZodType<T>, access?: string[] | "nothing") => Promise<T>;
 
-const READ_TOOLS = ["skill", "view", "rg", "grep", "glob"]; // no shell and no web
+const SEARCH = "search_text";
+const READ_TOOLS = ["skill", "view", "glob", SEARCH]; // no shell and no web. Not rg and grep: they also look in files with secrets
 const EDIT_TOOLS = ["apply_patch", "edit", "create"];
 const STEP_LIMIT = 10 * 60_000;
 const MAX_TURNS = 60; // Copilot can go round in circles, and every turn costs
@@ -106,13 +108,31 @@ export function asksForSecrets(args: unknown): boolean {
     .some((value) => typeof value === "string" && isPrivate(value.replace(/[*{}]/g, "")));
 }
 
+// The only text search in a run. Exported for the tests.
+export const searchTool = (root: string) => defineTool(SEARCH, {
+  description: "Searches the text of the project's files, line by line, with a regular expression. Gives file:line: text. Files that may hold secrets, files that Git ignores and build folders are skipped.",
+  parameters: z.object({
+    pattern: z.string().describe("JavaScript regular expression"),
+    path: z.string().optional().describe("Only this folder or file, for example src. For .software-factory and .github, name the folder here"),
+    glob: z.string().optional().describe("Only files with this name, for example *.ts"),
+    ignoreCase: z.boolean().optional(),
+  }),
+  skipPermission: true, // it only reads, and checks the path itself
+  defer: "never",
+  handler: ({ path, ...search }) => {
+    const inside = insidePath(root, path ?? ".");
+    if (inside === undefined) return "Only files of this project can be searched.";
+    return searchFiles(root, { ...search, path: inside });
+  },
+});
+
 export type Note = (what: string, detail: string) => void;
 
 // "read src/a.js" for a tool call of Copilot, or nothing when it is not interesting
 export function describeCall(root: string, tool: string, args: unknown): [string, string] | undefined {
   const value = (name: string) => { const v = (args as Record<string, unknown> | undefined)?.[name]; return typeof v === "string" ? v : ""; };
   if (tool === "view") return ["read", insidePath(root, value("path") || "..") || value("path")];
-  if (["rg", "grep", "glob"].includes(tool)) return ["search", value("pattern")];
+  if ([SEARCH, "glob"].includes(tool)) return ["search", value("pattern")];
   if (tool === "skill") return ["skill", value("skill")];
   return undefined;
 }
@@ -125,10 +145,10 @@ export function makeWorker(client: CopilotClient, model: string, root: string, l
     for (let attempt = 1; ; attempt++) {
       const session = await client.createSession({
         model, workingDirectory: root,
-        tools: { availableTools: [...READ_TOOLS, ...(mayChange.length ? EDIT_TOOLS : [])] },
+        tools: { availableTools: [...READ_TOOLS, ...(mayChange.length ? EDIT_TOOLS : [])], definitions: [searchTool(root)] },
         execution: { maxToolTurns: MAX_TURNS },
         skills: { enabled: true, directories: [join(root, ".github/skills")] },
-        // A search has no file name to approve, so a search for secret files is refused here
+        // glob and the search have no file name to approve, so asking for secret files is refused here
         hooks: { handlers: { onPreToolUse: ({ toolArgs }) => (asksForSecrets(toolArgs) ? { permissionDecision: "deny", permissionDecisionReason: "These files may hold secrets." } : undefined) } },
         permissions: { onRequest: gate(root, mayChange, log, note) as never },
       });

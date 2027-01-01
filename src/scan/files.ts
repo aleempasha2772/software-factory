@@ -3,13 +3,16 @@ import { lstatSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 const BLOCKED_FOLDERS = /(^|\/)(node_modules|target|build|dist|vendor|\.software-factory)\//;
+const PRIVATE_FOLDERS = /(^|\/)\.(git|aws|kube|ssh)(\/|$)/i; // .git/config can hold a token
 const BLOCKED_FILES = [
-  /^\.env/i, /\.(pem|key|p12|pfx|jks|keystore)$/i, /^id_(rsa|ed25519)/i,
+  /^\.env/i, /\.env$/i, /\.(pem|key|p12|pfx|jks|keystore)$/i, /^id_(rsa|ed25519)/i,
+  /^(\.npmrc|\.yarnrc\.yml|[._]netrc|\.pypirc|\.pgpass|\.htpasswd)$/i, // logins
+  /\.tfvars(\.json)?$/i, /\.tfstate(\.backup)?$/i, /kubeconfig/i, /service[-_]?account.*\.json$/i,
   /credential|secret/i, /\.(log|dump|csv|xlsx?|zip|jar|class)$/i,
 ];
 // Data files that look like they hold secrets. Source code such as SecretService.java is fine.
 export const isPrivate = (path: string): boolean =>
-  !/\.(java|ts|tsx|js|jsx|py|cbl|cob|cpy)$/i.test(path) && BLOCKED_FILES.some((rule) => rule.test(basename(path)));
+  PRIVATE_FOLDERS.test(path) || (!/\.(java|ts|tsx|js|jsx|py|cbl|cob|cpy)$/i.test(path) && BLOCKED_FILES.some((rule) => rule.test(basename(path))));
 const MAX_BYTES = 1_000_000;
 
 export function git(root: string, ...args: string[]): string {

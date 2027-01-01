@@ -133,7 +133,7 @@ copilot --agent <project>-architect -p "<your task>"
 
 - `setup` sends parts of your code to GitHub Copilot, and asks first. In a run, Copilot opens the files that it needs. evsf sends nothing to anyone else.
 - `setup` doesn't send files that look like secrets, such as `.env` and key files, and removes passwords from the code where it recognises them.
-- In a run, Copilot can't open files that look like secrets. **But a text search can still show a line from one**, for example from `secrets.yml`. It also reads the real source files, so it can see a password that is written into the code.
+- In a run, Copilot can't open or search files that look like secrets, such as `secrets.yml`. evsf recognises them by their name, so it can miss one. Copilot also reads the real source files, so it can see a password that is written into the code.
 - Don't use evsf on code that you may not share with GitHub Copilot.
 
 ## Where the files are
