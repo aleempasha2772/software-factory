@@ -24,7 +24,8 @@ export async function sandbox(): Promise<string> {
   cpSync(join(HOME, "sample/docs"), join(root, DIR), { recursive: true });
   saveConfig(root, { app: "shop", exclude: [] });
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=evsf", "-c", "user.email=evsf@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: root });
-  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "sample");
+  git("init", "-q"); git("config", "core.autocrlf", "false"); git("add", "-A"); // the same line endings on Windows
+  git("commit", "-qm", "sample");
   await setupFiles(root, KINDS, () => {});
   return root;
 }
