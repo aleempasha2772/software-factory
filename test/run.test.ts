@@ -190,6 +190,13 @@ test("Copilot can only read the project and change the planned files", () => {
   expect(asksForSecrets({ pattern: "KEY", glob: "**/.env*" })).toBe(true);
   expect(asksForSecrets({ pattern: "secret", path: "src" })).toBe(false);
 });
+test("the diff doesn't show files behind a link", () => {
+  writeFileSync(join(outside, "private.txt"), "from outside\n");
+  symlinkSync(outside, join(root, "link"), "junction");
+  const diff = diffOf(root, changedFiles(root));
+  expect(diff).toContain("new link link");
+  expect(diff).not.toContain("from outside");
+});
 test("the diff shows new files and hides secrets", () => {
   add("src/orders.js"); add("src/new.js", 'const password = "hunter2";\n');
   const diff = diffOf(root, changedFiles(root));

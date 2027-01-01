@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { git, hideSecrets, isPrivate } from "../scan/files.js";
+import { git, hideSecrets, isPrivate, realFile } from "../scan/files.js";
 
 const MAX_DIFF = 100_000; // characters
 
@@ -18,7 +18,8 @@ export function diffOf(root: string, paths: string[]): string {
   const untracked = names("ls-files", "-z", "--others", "--exclude-standard");
   const tracked = safe.filter((p) => !untracked.has(p));
   const old = tracked.length ? git(root, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-color", "HEAD", "--", ...tracked) : "";
-  const created = [...untracked].map((p) => `new file ${p}\n${readFileSync(join(root, p), "utf8").split("\n").map((l) => `+${l}`).join("\n")}\n`).join("");
+  const isReal = realFile(root);
+  const created = [...untracked].map((p) => !isReal(p) ? `new link ${p} (evsf does not open links)\n` : `new file ${p}\n${readFileSync(join(root, p), "utf8").split("\n").map((l) => `+${l}`).join("\n")}\n`).join("");
   const all = hideSecrets(old + created);
   return all.length > MAX_DIFF ? `${all.slice(0, MAX_DIFF)}\n(The diff is longer. Open the other changed files yourself.)` : all;
 }

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { searchTool } from "../src/runtime/copilot.js";
+import { listFiles } from "../src/scan/files.js";
 import { searchFiles } from "../src/scan/search.js";
 
 let root: string, outside: string;
@@ -47,6 +48,15 @@ test("stays inside the project", () => {
   symlinkSync(outside, join(root, "out"), "junction");
   for (const path of ["..", outside, "out"]) expect(search({ pattern: "total", path })).toBe("Only files of this project can be searched.");
   expect(search({ pattern: "total" })).not.toContain("out");
+});
+test("doesn't follow a link that took the place of a known folder", () => {
+  put("lib/a.txt", "total\n");
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  rmSync(join(root, "lib"), { recursive: true });
+  writeFileSync(join(outside, "a.txt"), "total\n");
+  symlinkSync(outside, join(root, "lib"), "junction");
+  expect(listFiles(root)).toEqual(["src/deep/cart.ts", "src/shop.js"]);
+  expect(search({ pattern: "total", glob: "*.txt" })).toMatch(/^Nothing found/);
 });
 test("searches evsf's own files only when asked, and never the test output of a run", () => {
   put(".gitignore", ".software-factory\n");

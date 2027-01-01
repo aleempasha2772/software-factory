@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 const BLOCKED_FOLDERS = /(^|\/)(node_modules|target|build|dist|vendor|\.software-factory)\//;
 const PRIVATE_FOLDERS = /(^|\/)\.(git|aws|kube|ssh)(\/|$)/i; // .git/config can hold a token
@@ -24,14 +24,28 @@ export function projectRoot(): string {
   catch { throw new Error("Run this inside a Git project."); }
 }
 
+// Is this a real file, and no link in its path? Git can list files behind a link: on Windows it walks through a junction like through a normal folder.
+export function realFile(root: string): (path: string) => boolean {
+  const top = realpathSync(root);
+  const folders = new Map<string, boolean>();
+  const realFolder = (folder: string) => {
+    try { return realpathSync(join(top, folder)) === join(top, folder); } catch { return false; }
+  };
+  return (path) => {
+    const folder = dirname(path);
+    if (!folders.has(folder)) folders.set(folder, realFolder(folder));
+    return folders.get(folder)! && !!lstatSync(join(top, path), { throwIfNoEntry: false })?.isFile();
+  };
+}
+
 export function listFiles(root: string, exclude: string[] = []): string[] {
   const all = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard");
+  const isReal = realFile(root);
   return [...new Set(all.split("\0"))].filter((path) => {
     if (!path || BLOCKED_FOLDERS.test(path)) return false;
     if (isPrivate(path)) return false;
     if (exclude.some((folder) => path.startsWith(folder))) return false;
-    const info = lstatSync(join(root, path), { throwIfNoEntry: false });
-    return !!info && info.isFile() && info.size <= MAX_BYTES; // also skips symbolic links
+    return isReal(path) && lstatSync(join(root, path)).size <= MAX_BYTES;
   }).sort();
 }
 
