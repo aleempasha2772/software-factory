@@ -1,9 +1,17 @@
 {
-    "name": "evsf",
+    "name": "@aleempasha/evsf",
     "version": "0.1.0",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/aleempasha2772/software-factory.git"
+    },
+    "publishConfig": {
+        "access": "public"
+    },
     "type": "module",
     "bin": {
-        "evsf": "./dist/cli.js"
+        "evsf": "dist/cli.js"
     },
     "files": [
         "dist",

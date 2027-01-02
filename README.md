@@ -47,10 +47,10 @@ Nothing was committed.
 ## Install
 
 ```
-npm install -g evsf
+npm install -g @aleempasha/evsf
 ```
 
-If this says `EACCES`, your global npm folder needs admin rights: use `sudo npm install -g evsf`.
+If this says `EACCES`, your global npm folder needs admin rights: use `sudo npm install -g @aleempasha/evsf`.
 
 ## Languages
 
@@ -169,7 +169,7 @@ git clean -fdX .github
 rm -rf .software-factory
 ```
 
-This also deletes your documents and the memory. Then remove the command: `npm uninstall -g evsf`.
+This also deletes your documents and the memory. Then remove the command: `npm uninstall -g @aleempasha/evsf`.
 
 ## Development
 
@@ -181,3 +181,7 @@ npm link      # makes the evsf command use this folder
 ```
 
 The Java grammar in `grammars/` comes from [tree-sitter-java](https://github.com/tree-sitter/tree-sitter-java) (MIT, see `grammars/tree-sitter-java.LICENSE`).
+
+## Licence
+
+[MIT](LICENSE)
